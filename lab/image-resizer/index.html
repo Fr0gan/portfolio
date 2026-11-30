@@ -149,7 +149,7 @@
             <a class="btn btn--primary" id="download" aria-disabled="true">Download</a>
           </div>
           <p class="summary" id="summary" role="status"></p>
-          <div class="preview"><img id="preview" alt="Preview of the resized image" /></div>
+          <div class="preview" id="preview-box"></div>
         </section>
       </div>
     </div>
@@ -286,7 +286,15 @@
 
       if (outputUrl) URL.revokeObjectURL(outputUrl);
       outputUrl = URL.createObjectURL(blob);
-      $('preview').src = outputUrl;
+      // The preview image is only created once there's something to show
+      let preview = $('preview');
+      if (!preview) {
+        preview = document.createElement('img');
+        preview.id = 'preview';
+        preview.alt = 'Preview of the resized image';
+        $('preview-box').append(preview);
+      }
+      preview.src = outputUrl;
       const ext = EXTENSIONS[blob.type] || 'png';
       const base = source.name.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'image';
       download.href = outputUrl;

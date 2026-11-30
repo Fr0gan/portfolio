@@ -77,7 +77,24 @@
 
     .habit__foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
     .link-button { border: 0; background: none; color: var(--muted); font-size: 0.88rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-    .link-button:hover { color: var(--danger); }
+    .link-button:hover { color: var(--text); }
+    .link-button.is-danger:hover { color: var(--danger); }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .rename { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 260px; }
+    .rename input {
+      flex: 1 1 160px;
+      min-width: 0;
+      padding: 6px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-head);
+      font-size: 1.05rem;
+    }
+    .rename input:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .rename input[aria-invalid="true"] { border-color: var(--danger); }
+    .rename__error { flex-basis: 100%; color: var(--danger); font-size: 0.88rem; }
     .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.9rem; }
     .empty { padding: 28px; border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--muted); text-align: center; }
     .backup { display: grid; gap: 10px; margin-top: 16px; }
@@ -117,6 +134,7 @@
     </form>
 
     <ul class="habits" id="habits" aria-label="Habits"></ul>
+    <p class="sr-only" id="announce" role="status"></p>
     <p class="empty" id="empty" hidden>No habits yet. Add one above to start a streak.</p>
 
     <section class="panel backup" aria-labelledby="backup-title">
@@ -265,12 +283,33 @@
         caption.textContent = `Last ${WEEKS} weeks · ${doneInRange} ${doneInRange === 1 ? 'day' : 'days'}`;
         wrap.append(heatmap, caption);
 
-        // Delete with an inline confirmation instead of a pop-up
+        // Reorder, rename, and delete with an inline confirmation instead of a pop-up
         const foot = document.createElement('div');
         foot.className = 'habit__foot';
+        const index = state.habits.indexOf(habit);
+        const action = (label, act, aria) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'link-button';
+          button.dataset.action = act;
+          button.textContent = label;
+          button.setAttribute('aria-label', aria);
+          return button;
+        };
+        const up = action('Move up', 'up', `Move ${habit.name} up`);
+        const down = action('Move down', 'down', `Move ${habit.name} down`);
+        up.hidden = index === 0;
+        down.hidden = index === state.habits.length - 1;
+        up.addEventListener('click', () => moveHabit(habit, -1));
+        down.addEventListener('click', () => moveHabit(habit, 1));
+        const rename = action('Rename', 'rename', `Rename ${habit.name}`);
+        rename.addEventListener('click', () => startRename(habit, name));
+        foot.append(up, down, rename);
+
         const remove = document.createElement('button');
         remove.type = 'button';
-        remove.className = 'link-button';
+        remove.className = 'link-button is-danger';
+        remove.dataset.action = 'delete';
         remove.textContent = 'Delete habit';
         remove.setAttribute('aria-label', `Delete ${habit.name}`);
         remove.addEventListener('click', () => {
@@ -286,7 +325,7 @@
             render();
             $('new-habit').focus();
           });
-          no.addEventListener('click', () => { render(); document.querySelector(`[data-habit="${habit.id}"] .link-button`)?.focus(); });
+          no.addEventListener('click', () => { render(); focusAction(habit, 'delete'); });
           confirm.append(yes, no);
           foot.append(confirm);
           no.focus();
@@ -296,6 +335,66 @@
         li.dataset.habit = habit.id;
         li.append(head, week, wrap, foot);
         list.append(li);
+      });
+    }
+
+    const focusAction = (habit, act) => document.querySelector(`[data-habit="${habit.id}"] [data-action="${act}"]`)?.focus();
+
+    function moveHabit(habit, delta) {
+      const from = state.habits.indexOf(habit);
+      const to = from + delta;
+      if (to < 0 || to >= state.habits.length) return;
+      state.habits.splice(from, 1);
+      state.habits.splice(to, 0, habit);
+      save();
+      render();
+      $('announce').textContent = `Moved ${habit.name} to position ${to + 1} of ${state.habits.length}.`;
+      // Keep focus on the same button, or its partner once the habit reaches the end
+      const same = delta < 0 ? 'up' : 'down';
+      const button = document.querySelector(`[data-habit="${habit.id}"] [data-action="${same}"]`);
+      if (button && !button.hidden) button.focus(); else focusAction(habit, delta < 0 ? 'down' : 'up');
+    }
+
+    // Renaming swaps the heading for a small form; the history stays with the habit
+    function startRename(habit, heading) {
+      const form = document.createElement('form');
+      form.className = 'rename';
+      form.noValidate = true;
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 50;
+      input.value = habit.name;
+      input.autocomplete = 'off';
+      input.setAttribute('aria-label', `New name for ${habit.name}`);
+      const errorId = `rename-error-${habit.id}`;
+      input.setAttribute('aria-describedby', errorId);
+      const saveButton = Object.assign(document.createElement('button'), { type: 'submit', className: 'btn', textContent: 'Save' });
+      const cancel = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'Cancel' });
+      const error = Object.assign(document.createElement('p'), { className: 'rename__error', id: errorId, hidden: true });
+      error.setAttribute('role', 'alert');
+      form.append(input, saveButton, cancel, error);
+      heading.replaceWith(form);
+      input.focus();
+      input.select();
+      const close = () => { render(); focusAction(habit, 'rename'); };
+      cancel.addEventListener('click', close);
+      input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const next = input.value.trim();
+        const message = !next
+          ? 'Type a name for this habit.'
+          : state.habits.some((h) => h !== habit && h.name.toLowerCase() === next.toLowerCase()) ? 'You already track a habit with that name.' : '';
+        error.hidden = !message;
+        error.textContent = message;
+        input.setAttribute('aria-invalid', String(Boolean(message)));
+        if (message) { input.focus(); return; }
+        const old = habit.name;
+        habit.name = next;
+        save();
+        render();
+        $('announce').textContent = old === next ? '' : `Renamed ${old} to ${next}.`;
+        focusAction(habit, 'rename');
       });
     }
 

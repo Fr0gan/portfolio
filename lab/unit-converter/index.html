@@ -6,7 +6,7 @@
   <!-- Use the light/dark choice saved on the homepage -->
   <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
   <title>Unit Converter | Logan Loftus</title>
-  <meta name="description" content="Convert length, weight, temperature, volume, speed, area, data and time, in both directions, with every unit shown at once." />
+  <meta name="description" content="Convert length, weight, temperature, volume, speed, area, data, time, energy and pressure, in both directions, with every unit shown at once." />
   <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -100,7 +100,7 @@
       </table>
     </div>
 
-    <p class="footnote">A Lab experiment, written in plain JavaScript. Every unit is defined by an exact factor to a base unit (meters, kilograms, liters and so on), and temperatures use their formulas. US customary volumes are used unless a unit says UK. A year is 365.25 days. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/unit-converter" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+    <p class="footnote">A Lab experiment, written in plain JavaScript. Every unit is defined by an exact factor to a base unit (meters, kilograms, liters and so on), and temperatures use their formulas. US customary volumes are used unless a unit says UK. A year is 365.25 days. A calorie is the 4.184-joule thermochemical calorie, so a kilocalorie is the Calorie on food labels, and pressures in mercury are at 0 °C. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/unit-converter" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
   </main>
 
   <script>
@@ -138,6 +138,15 @@
       time: { label: 'Time', units: [
         ['s', 'second', 1], ['min', 'minute', 60], ['h', 'hour', 3600], ['d', 'day', 86400], ['wk', 'week', 604800], ['yr', 'year', 31557600],
       ], defaults: ['wk', 'h'] },
+      energy: { label: 'Energy', units: [
+        ['J', 'joule', 1], ['kJ', 'kilojoule', 1000], ['cal', 'calorie', 4.184], ['kcal', 'kilocalorie', 4184],
+        ['Wh', 'watt-hour', 3600], ['kWh', 'kilowatt-hour', 3.6e6], ['BTU', 'British thermal unit', 1055.05585262], ['ftlbf', 'foot-pound', 1.3558179483314004],
+      ], defaults: ['kcal', 'kJ'] },
+      pressure: { label: 'Pressure', units: [
+        ['Pa', 'pascal', 1], ['kPa', 'kilopascal', 1000], ['MPa', 'megapascal', 1e6], ['mbar', 'millibar', 100], ['bar', 'bar', 1e5],
+        ['atm', 'standard atmosphere', 101325], ['psi', 'pound per square inch', 0.45359237 * 9.80665 / 0.0254 ** 2],
+        ['mmHg', 'millimeter of mercury', 133.322387415], ['inHg', 'inch of mercury', 3386.388640341],
+      ], defaults: ['psi', 'bar'] },
     };
 
     // Temperatures aren't a simple factor, so convert through Celsius
@@ -169,11 +178,12 @@
       'degree Celsius': 'degrees Celsius', 'degree Fahrenheit': 'degrees Fahrenheit',
       'meter per second': 'meters per second', 'kilometer per hour': 'kilometers per hour',
       'mile per hour': 'miles per hour', 'foot per second': 'feet per second',
+      'pound per square inch': 'pounds per square inch', 'millimeter of mercury': 'millimeters of mercury', 'inch of mercury': 'inches of mercury',
     };
     const plural = (name, value) => (Math.abs(value) === 1 ? name : IRREGULAR[name] || `${name}s`);
     const ABBR = {
       kph: 'km/h', mps: 'm/s', fps: 'ft/s', m2: 'm²', km2: 'km²', ft2: 'ft²', yd2: 'yd²', mi2: 'mi²',
-      m3: 'm³', floz: 'fl oz', ukgal: 'UK gal', c: '°C', f: '°F', k: 'K', yr: 'yr',
+      m3: 'm³', floz: 'fl oz', ukgal: 'UK gal', c: '°C', f: '°F', k: 'K', yr: 'yr', ftlbf: 'ft·lbf',
     };
     const optionLabel = (id, name) => {
       const abbr = ABBR[id] || id;
