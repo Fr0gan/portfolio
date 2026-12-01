@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Use the light/dark choice saved on the homepage -->
+  <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+  <title>Bill Splitter | Logan Loftus</title>
+  <meta name="description" content="Split a restaurant bill evenly or by what each person ordered, with tax and tip shared fairly and every cent accounted for." />
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../projects/projects.css" />
+  <style>
+    .layout { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; gap: 16px; }
+    /* minmax(0, 1fr) lets these columns shrink on phones instead of growing to their widest content */
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .panel__title { font-family: var(--font-head); font-size: 1.1rem; }
+    .row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; }
+    .group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+    .group > label, .group__label { color: var(--muted); font-size: 0.88rem; font-weight: 500; }
+    .input, .select {
+      min-width: 0;
+      min-height: 2.5rem;
+      padding: 7px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.98rem;
+    }
+    .input:focus, .select:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .input[aria-invalid="true"] { border-color: var(--danger); }
+    .input--money { width: 7.5rem; font-variant-numeric: tabular-nums; }
+    .input--small { width: 5rem; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      padding: 4px 11px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+    .chip:hover { border-color: var(--accent); color: var(--text); }
+    .chip[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--text); }
+    .check { display: inline-flex; align-items: center; gap: 8px; min-height: 2.5rem; font-size: 0.92rem; cursor: pointer; }
+    .hint { color: var(--muted); font-size: 0.86rem; }
+    .error { color: var(--danger); font-size: 0.9rem; }
+
+    .people { display: grid; gap: 8px; list-style: none; }
+    .person { display: flex; align-items: center; gap: 8px; }
+    /* Text inputs have a built-in width of about 20 characters; width: 0 plus flex: 1 lets them fill the space instead */
+    .person .input { flex: 1; width: 0; }
+    .icon-button {
+      flex: none;
+      width: 2.2rem;
+      height: 2.2rem;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: none;
+      color: var(--muted);
+      font-size: 1.1rem;
+      cursor: pointer;
+    }
+    .icon-button:hover { border-color: var(--border-strong); color: var(--danger); }
+    .items { display: grid; gap: 10px; list-style: none; }
+    .item { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
+    .item__top { display: flex; align-items: center; gap: 8px; }
+    .item__top .input--name { flex: 1; width: 0; }
+    .item__who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+    .item__who > span { color: var(--muted); font-size: 0.84rem; }
+
+    .result { position: sticky; top: 76px; }
+    .each { font-family: var(--font-head); font-size: clamp(2rem, 6vw, 2.6rem); font-weight: 700; line-height: 1.1; }
+    .each__label { color: var(--muted); font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+    th, td { padding: 7px 6px; border-bottom: 1px solid var(--border); text-align: right; }
+    th:first-child, td:first-child { text-align: left; overflow-wrap: anywhere; }
+    thead th { color: var(--muted); font-family: var(--font-mono); font-size: 0.7rem; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; }
+    tfoot th, tfoot td { border-bottom: 0; font-weight: 600; }
+    td.total { font-weight: 600; }
+    .breakdown { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; font-variant-numeric: tabular-nums; }
+    .breakdown dt { color: var(--muted); }
+    .breakdown dd { text-align: right; }
+    .note { min-height: 1.4em; color: var(--muted); font-size: 0.88rem; }
+
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: minmax(0, 1fr); }
+      .result { position: static; }
+    }
+    @media (max-width: 420px) {
+      th, td { padding: 6px 3px; font-size: 0.84rem; }
+      .item__top .input--money { width: 5.2rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="../../index.html">← Back to portfolio</a>
+    <span class="topbar__title">Lab · Bill Splitter</span>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>Bill Splitter</h1>
+      <p>Split a restaurant bill evenly, or by what each person ordered with shared dishes split between the people who had them. Tax and tip are shared in proportion, and the amounts always add up to the exact total.</p>
+    </div>
+
+    <div class="layout">
+      <div class="stack">
+        <section class="panel" aria-labelledby="bill-title">
+          <h2 class="panel__title" id="bill-title">Tax and tip</h2>
+          <div class="row">
+            <div class="group">
+              <label for="tax">Tax</label>
+              <input class="input input--small" id="tax" type="text" inputmode="decimal" autocomplete="off" />
+            </div>
+            <div class="group">
+              <label for="tax-mode">As</label>
+              <select class="select" id="tax-mode">
+                <option value="percent">% of the food</option>
+                <option value="amount">Dollar amount</option>
+              </select>
+            </div>
+            <div class="group">
+              <label for="tip">Tip %</label>
+              <input class="input input--small" id="tip" type="text" inputmode="decimal" autocomplete="off" />
+            </div>
+            <div class="chips" role="group" aria-label="Tip presets">
+              <button class="chip" type="button" data-tip="0">None</button>
+              <button class="chip" type="button" data-tip="15">15%</button>
+              <button class="chip" type="button" data-tip="18">18%</button>
+              <button class="chip" type="button" data-tip="20">20%</button>
+              <button class="chip" type="button" data-tip="25">25%</button>
+            </div>
+          </div>
+          <label class="check"><input type="checkbox" id="tip-on-total" /> Tip on the total after tax</label>
+        </section>
+
+        <section class="panel" aria-labelledby="split-title">
+          <div class="row">
+            <h2 class="panel__title" id="split-title">Split</h2>
+            <div class="segmented" role="group" aria-label="How to split">
+              <button type="button" data-mode="even" aria-pressed="true">Evenly</button>
+              <button type="button" data-mode="items" aria-pressed="false">By item</button>
+            </div>
+          </div>
+
+          <div class="stack" data-for="even">
+            <div class="row">
+              <div class="group">
+                <label for="subtotal">Food and drinks, before tax</label>
+                <input class="input input--money" id="subtotal" type="text" inputmode="decimal" autocomplete="off" />
+              </div>
+              <div class="group">
+                <label for="count">People</label>
+                <input class="input input--small" id="count" type="number" min="1" max="50" step="1" inputmode="numeric" />
+              </div>
+            </div>
+          </div>
+
+          <div class="stack" data-for="items" hidden>
+            <div class="group">
+              <span class="group__label" id="people-label">People</span>
+              <ul class="people" id="people" aria-labelledby="people-label"></ul>
+              <div><button class="btn" id="add-person" type="button">Add a person</button></div>
+            </div>
+            <div class="group">
+              <span class="group__label" id="items-label">Items</span>
+              <p class="hint">Tap the people who shared each item. If no one is picked, everyone shares it.</p>
+              <ul class="items" id="items" aria-labelledby="items-label"></ul>
+              <div><button class="btn" id="add-item" type="button">Add an item</button></div>
+            </div>
+          </div>
+          <p class="error" id="error" role="alert" hidden></p>
+        </section>
+      </div>
+
+      <section class="panel result" aria-labelledby="result-title">
+        <h2 class="panel__title" id="result-title">Who pays what</h2>
+        <div id="result"></div>
+        <div><button class="btn" id="copy" type="button">Copy summary</button></div>
+        <p class="note" id="note" role="status"></p>
+      </section>
+    </div>
+
+    <p class="footnote">A Lab experiment, written in plain JavaScript. Everything is worked out in whole cents. Food, tax and tip are each rounded with the largest remainder method: everyone gets their share rounded down, and the leftover cents go to the people whose shares were rounded down the most, so the columns always add up to the bill. Your bill is remembered in this browser. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/bill-splitter" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+  </main>
+
+  <script>
+  (() => {
+    const $ = (id) => document.getElementById(id);
+    const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+    const dollars = (cents) => money.format(cents / 100);
+    const uid = () => Math.random().toString(36).slice(2, 9);
+    // "$1,234.50" and "12" both work; anything else is NaN
+    const parseMoney = (text) => {
+      const cleaned = String(text).replace(/[$,%\s]/g, '');
+      return /^\d+(\.\d*)?$|^\.\d+$/.test(cleaned) ? Number(cleaned) : NaN;
+    };
+
+    const SAMPLE = () => {
+      const people = ['Alex', 'Sam', 'Jordan'].map((name) => ({ id: uid(), name }));
+      const [a, s, j] = people.map((p) => p.id);
+      return {
+        mode: 'even', subtotal: '84.50', count: '3', tax: '8.25', taxMode: 'percent', tip: '20', tipOnTotal: false,
+        people,
+        items: [
+          { id: uid(), name: 'Pizza to share', price: '18.00', who: [] },
+          { id: uid(), name: 'Caesar salad', price: '11.00', who: [a] },
+          { id: uid(), name: 'Pasta', price: '16.50', who: [s] },
+          { id: uid(), name: 'Burger', price: '14.00', who: [j] },
+          { id: uid(), name: 'Pitcher of lemonade', price: '12.00', who: [a, j] },
+        ],
+      };
+    };
+    const store = {
+      get() { try { return JSON.parse(localStorage.getItem('bill-splitter')); } catch { return null; } },
+      set(v) { try { localStorage.setItem('bill-splitter', JSON.stringify(v)); } catch { /* storage unavailable */ } },
+    };
+    let state = (() => {
+      const saved = store.get();
+      if (!saved || !Array.isArray(saved.people) || !Array.isArray(saved.items)) return SAMPLE();
+      return { ...SAMPLE(), ...saved };
+    })();
+
+    // Largest remainder: share whole cents in proportion to weights so they add up to total exactly
+    function apportion(totalCents, weights) {
+      const sum = weights.reduce((a, b) => a + b, 0);
+      if (!sum) return weights.map(() => 0);
+      const exact = weights.map((w) => (totalCents * w) / sum);
+      const floors = exact.map(Math.floor);
+      let left = totalCents - floors.reduce((a, b) => a + b, 0);
+      const order = exact.map((x, i) => [x - floors[i], i]).sort((p, q) => q[0] - p[0] || p[1] - q[1]);
+      for (let k = 0; left > 0; k += 1, left -= 1) floors[order[k % order.length][1]] += 1;
+      return floors;
+    }
+
+    function charges(subtotalCents) {
+      const taxValue = parseMoney(state.tax || '0');
+      const tipValue = parseMoney(state.tip || '0');
+      if (!Number.isFinite(taxValue) || !Number.isFinite(tipValue) || tipValue > 100 || (state.taxMode === 'percent' && taxValue > 50)) return null;
+      const tax = state.taxMode === 'percent' ? Math.round((subtotalCents * taxValue) / 100) : Math.round(taxValue * 100);
+      const tip = Math.round(((state.tipOnTotal ? subtotalCents + tax : subtotalCents) * tipValue) / 100);
+      return { tax, tip };
+    }
+
+    // ---------- Calculating ----------
+    function calculate() {
+      if (state.mode === 'even') {
+        const subtotal = parseMoney(state.subtotal);
+        const count = Number(state.count);
+        const bad = [];
+        if (!(subtotal >= 0) || subtotal > 1e6) bad.push('subtotal');
+        if (!Number.isInteger(count) || count < 1 || count > 50) bad.push('count');
+        const c = Number.isFinite(subtotal) ? charges(Math.round(subtotal * 100)) : null;
+        if (Number.isFinite(subtotal) && !c) bad.push('charges');
+        if (bad.length) return { bad };
+        const food = Math.round(subtotal * 100);
+        // Split the whole total at once, so nobody pays more than a cent above anyone else
+        const totals = apportion(food + c.tax + c.tip, Array.from({ length: count }, () => 1));
+        return { food, ...c, rows: totals.map((total, i) => ({ name: `Person ${i + 1}`, total })) };
+      }
+      const bad = [];
+      const people = state.people;
+      if (!people.length) return { bad: ['people'] };
+      const shares = people.map(() => 0);
+      let food = 0;
+      state.items.forEach((item, index) => {
+        const price = parseMoney(item.price);
+        if (!(price >= 0) || price > 1e5) { bad.push(`item-${index}`); return; }
+        const cents = Math.round(price * 100);
+        food += cents;
+        // No one picked means everyone shares it
+        const who = item.who.filter((id) => people.some((p) => p.id === id));
+        const sharers = who.length ? who : people.map((p) => p.id);
+        // Each item is split in whole cents too, so its parts add up to its price
+        const parts = apportion(cents, sharers.map(() => 1));
+        sharers.forEach((id, k) => { shares[people.findIndex((p) => p.id === id)] += parts[k]; });
+      });
+      const c = charges(food);
+      if (!c) bad.push('charges');
+      if (bad.length) return { bad };
+      return { food, ...c, rows: combine(people, shares, apportion(c.tax, shares), apportion(c.tip, shares)) };
+    }
+
+    const combine = (people, food, tax, tip) => people.map((p, i) => ({ name: p.name.trim() || `Person ${i + 1}`, food: food[i], tax: tax[i], tip: tip[i], total: food[i] + tax[i] + tip[i] }));
+
+    // ---------- Rendering ----------
+    function renderPeople() {
+      const list = $('people');
+      list.textContent = '';
+      state.people.forEach((person, i) => {
+        const li = document.createElement('li');
+        li.className = 'person';
+        const input = document.createElement('input');
+        input.className = 'input';
+        input.type = 'text';
+        input.maxLength = 30;
+        input.value = person.name;
+        input.setAttribute('aria-label', `Name of person ${i + 1}`);
+        const remove = document.createElement('button');
+        remove.className = 'icon-button';
+        remove.type = 'button';
+        remove.textContent = '×';
+        remove.setAttribute('aria-label', `Remove ${person.name || `person ${i + 1}`}`);
+        remove.disabled = state.people.length <= 1;
+        remove.addEventListener('click', () => {
+          state.people = state.people.filter((p) => p !== person);
+          state.items.forEach((item) => { item.who = item.who.filter((id) => id !== person.id); });
+          renderPeople();
+          renderItems();
+          update();
+          $('add-person').focus();
+        });
+        input.addEventListener('input', () => {
+          person.name = input.value;
+          remove.setAttribute('aria-label', `Remove ${person.name || `person ${i + 1}`}`);
+          renderItems();
+          update();
+        });
+        li.append(input, remove);
+        list.append(li);
+      });
+    }
+
+    function renderItems() {
+      const list = $('items');
+      const focusedId = document.activeElement && document.activeElement.dataset.focusKey;
+      list.textContent = '';
+      state.items.forEach((item, i) => {
+        const li = document.createElement('li');
+        li.className = 'item';
+        const top = document.createElement('div');
+        top.className = 'item__top';
+        const name = document.createElement('input');
+        name.className = 'input input--name';
+        name.type = 'text';
+        name.maxLength = 40;
+        name.value = item.name;
+        name.placeholder = 'What was it?';
+        name.setAttribute('aria-label', `Item ${i + 1} name`);
+        const price = document.createElement('input');
+        price.className = 'input input--money';
+        price.type = 'text';
+        price.inputMode = 'decimal';
+        price.value = item.price;
+        price.placeholder = '0.00';
+        price.setAttribute('aria-label', `Item ${i + 1} price`);
+        price.dataset.itemPrice = item.id;
+        price.addEventListener('input', () => { item.price = price.value; update(); });
+        const remove = document.createElement('button');
+        remove.className = 'icon-button';
+        remove.type = 'button';
+        remove.textContent = '×';
+        remove.setAttribute('aria-label', `Remove ${item.name || `item ${i + 1}`}`);
+        remove.addEventListener('click', () => {
+          state.items = state.items.filter((x) => x !== item);
+          renderItems();
+          update();
+          $('add-item').focus();
+        });
+        top.append(name, price, remove);
+
+        const who = document.createElement('div');
+        who.className = 'item__who';
+        who.setAttribute('role', 'group');
+        who.setAttribute('aria-label', `Who shared ${item.name || `item ${i + 1}`}`);
+        const label = document.createElement('span');
+        label.textContent = item.who.length ? 'Shared by' : 'Everyone';
+        who.append(label);
+        state.people.forEach((person, k) => {
+          const chip = document.createElement('button');
+          chip.className = 'chip';
+          chip.type = 'button';
+          chip.textContent = person.name.trim() || `Person ${k + 1}`;
+          chip.setAttribute('aria-pressed', String(item.who.includes(person.id)));
+          chip.dataset.focusKey = `${item.id}:${person.id}`;
+          chip.addEventListener('click', () => {
+            item.who = item.who.includes(person.id) ? item.who.filter((id) => id !== person.id) : [...item.who, person.id];
+            renderItems();
+            update();
+          });
+          who.append(chip);
+        });
+        // Labels follow the name as it's typed, without redrawing the row (which would lose focus)
+        name.addEventListener('input', () => {
+          item.name = name.value;
+          remove.setAttribute('aria-label', `Remove ${item.name || `item ${i + 1}`}`);
+          who.setAttribute('aria-label', `Who shared ${item.name || `item ${i + 1}`}`);
+          update();
+        });
+        li.append(top, who);
+        list.append(li);
+      });
+      // Re-rendering replaces the chips, so keep focus on the one that was pressed
+      if (focusedId) document.querySelector(`[data-focus-key="${focusedId}"]`)?.focus();
+    }
+
+    function update() {
+      store.set(state);
+      document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === state.mode)));
+      document.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== state.mode; });
+      const tipNumber = parseMoney(state.tip);
+      document.querySelectorAll('[data-tip]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.tip) === tipNumber)));
+
+      const result = calculate();
+      const bad = result.bad || [];
+      $('subtotal').setAttribute('aria-invalid', String(bad.includes('subtotal')));
+      $('count').setAttribute('aria-invalid', String(bad.includes('count')));
+      const chargesBad = bad.includes('charges');
+      $('tax').setAttribute('aria-invalid', String(chargesBad && !(parseMoney(state.tax || '0') >= 0 && (state.taxMode !== 'percent' || parseMoney(state.tax || '0') <= 50))));
+      $('tip').setAttribute('aria-invalid', String(chargesBad && !(parseMoney(state.tip || '0') <= 100)));
+      document.querySelectorAll('[data-item-price]').forEach((input) => {
+        const index = state.items.findIndex((it) => it.id === input.dataset.itemPrice);
+        input.setAttribute('aria-invalid', String(bad.includes(`item-${index}`)));
+      });
+
+      const out = $('result');
+      out.textContent = '';
+      const error = $('error');
+      if (bad.length) {
+        const messages = [];
+        if (bad.includes('subtotal')) messages.push('Enter the food and drinks total.');
+        if (bad.includes('count')) messages.push('Enter between 1 and 50 people.');
+        if (bad.includes('charges')) messages.push('Check the tax and tip. Tax can be up to 50% and tip up to 100%.');
+        if (bad.includes('people')) messages.push('Add at least one person.');
+        const itemErrors = bad.filter((b) => b.startsWith('item-')).map((b) => Number(b.slice(5)) + 1);
+        if (itemErrors.length) messages.push(`Check the price of item ${itemErrors.join(', ')}.`);
+        error.textContent = messages.join(' ');
+        error.hidden = false;
+        const p = document.createElement('p');
+        p.className = 'hint';
+        p.textContent = 'Fix the highlighted fields to see the split.';
+        out.append(p);
+        lastSummary = '';
+        return;
+      }
+      error.hidden = true;
+      const { food, tax, tip, rows } = result;
+      const total = food + tax + tip;
+
+      if (state.mode === 'even') {
+        const amounts = [...new Set(rows.map((r) => r.total))].sort((a, b) => a - b);
+        const label = document.createElement('div');
+        label.className = 'each__label';
+        label.textContent = 'Each person pays';
+        const each = document.createElement('div');
+        each.className = 'each';
+        each.textContent = dollars(amounts[0]);
+        out.append(label, each);
+        if (amounts.length > 1) {
+          const more = rows.filter((r) => r.total === amounts[1]).length;
+          const p = document.createElement('p');
+          p.className = 'hint';
+          p.textContent = `${more} ${more === 1 ? 'person pays' : 'people pay'} ${dollars(amounts[1])}, so it adds up to exactly ${dollars(total)}.`;
+          out.append(p);
+        }
+        const dl = document.createElement('dl');
+        dl.className = 'breakdown';
+        [['Food and drinks', food], ['Tax', tax], ['Tip', tip], ['Total', total]].forEach(([k, v]) => {
+          const dt = document.createElement('dt');
+          dt.textContent = k;
+          const dd = document.createElement('dd');
+          dd.textContent = dollars(v);
+          dl.append(dt, dd);
+        });
+        out.append(dl);
+      } else {
+        const table = document.createElement('table');
+        table.innerHTML = '<caption class="visually-hidden" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">What each person owes</caption><thead><tr><th scope="col">Person</th><th scope="col">Food</th><th scope="col">Tax</th><th scope="col">Tip</th><th scope="col">Total</th></tr></thead>';
+        const body = document.createElement('tbody');
+        rows.forEach((r) => {
+          const tr = document.createElement('tr');
+          const th = document.createElement('th');
+          th.scope = 'row';
+          th.textContent = r.name;
+          tr.append(th);
+          [r.food, r.tax, r.tip, r.total].forEach((v, k) => {
+            const td = document.createElement('td');
+            td.textContent = dollars(v);
+            if (k === 3) td.className = 'total';
+            tr.append(td);
+          });
+          body.append(tr);
+        });
+        const foot = document.createElement('tfoot');
+        foot.innerHTML = `<tr><th scope="row">Bill</th><td>${dollars(food)}</td><td>${dollars(tax)}</td><td>${dollars(tip)}</td><td>${dollars(total)}</td></tr>`;
+        table.append(body, foot);
+        out.append(table);
+      }
+      lastSummary = [
+        ...rows.map((r) => `${r.name}: ${dollars(r.total)}`),
+        `Total: ${dollars(total)} (food ${dollars(food)}, tax ${dollars(tax)}, tip ${dollars(tip)})`,
+      ].join('\n');
+    }
+    let lastSummary = '';
+
+    // ---------- Events ----------
+    const bind = (id, key, event = 'input') => $(id).addEventListener(event, () => { state[key] = $(id).type === 'checkbox' ? $(id).checked : $(id).value; update(); });
+    bind('subtotal', 'subtotal');
+    bind('count', 'count');
+    bind('tax', 'tax');
+    bind('tax-mode', 'taxMode', 'change');
+    bind('tip', 'tip');
+    bind('tip-on-total', 'tipOnTotal', 'change');
+    document.querySelectorAll('[data-tip]').forEach((b) => b.addEventListener('click', () => { state.tip = b.dataset.tip; $('tip').value = b.dataset.tip; update(); }));
+    document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { state.mode = b.dataset.mode; update(); }));
+    $('add-person').addEventListener('click', () => {
+      if (state.people.length >= 20) return;
+      state.people.push({ id: uid(), name: '' });
+      renderPeople();
+      renderItems();
+      update();
+      $('people').lastElementChild.querySelector('input').focus();
+    });
+    $('add-item').addEventListener('click', () => {
+      state.items.push({ id: uid(), name: '', price: '', who: [] });
+      renderItems();
+      update();
+      $('items').lastElementChild.querySelector('input').focus();
+    });
+    $('copy').addEventListener('click', async () => {
+      if (!lastSummary) return;
+      try {
+        await navigator.clipboard.writeText(lastSummary);
+        $('note').textContent = 'Copied the summary.';
+      } catch {
+        $('note').textContent = 'Couldn’t copy automatically.';
+      }
+    });
+
+    $('subtotal').value = state.subtotal;
+    $('count').value = state.count;
+    $('tax').value = state.tax;
+    $('tax-mode').value = state.taxMode === 'amount' ? 'amount' : 'percent';
+    $('tip').value = state.tip;
+    $('tip-on-total').checked = Boolean(state.tipOnTotal);
+    renderPeople();
+    renderItems();
+    update();
+  })();
+  </script>
+</body>
+</html>
