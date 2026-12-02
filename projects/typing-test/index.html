@@ -42,6 +42,7 @@
     .word.is-error { text-decoration: underline wavy var(--danger) 2px; text-underline-offset: 6px; }
     .ch.is-correct { color: var(--text); }
     .ch.is-incorrect { color: var(--danger); }
+    .toggle[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
     .ch.is-extra { color: color-mix(in srgb, var(--danger) 65%, var(--surface)); }
 
     .caret {
@@ -121,7 +122,7 @@
   <main class="page">
     <div class="page-head">
       <h1>Speed Typer</h1>
-      <p>Type the words as fast and accurately as you can. The timer starts on your first keystroke. Press <kbd class="kbd">Tab</kbd> any time to restart.</p>
+      <p>Type the words as fast and accurately as you can. The timer starts on your first keystroke. Press <kbd class="kbd">Tab</kbd> any time to restart, and turn on Punctuation to practice capitals, commas and periods too.</p>
     </div>
 
     <div class="toolbar">
@@ -130,6 +131,7 @@
         <button type="button" data-seconds="30" aria-pressed="true">30s</button>
         <button type="button" data-seconds="60" aria-pressed="false">60s</button>
       </div>
+      <button type="button" class="btn toggle" id="punctuation" aria-pressed="false">Punctuation</button>
       <span class="toolbar__spacer"></span>
       <button type="button" class="btn" id="restart">↻ Restart</button>
     </div>
@@ -171,8 +173,11 @@
 
   <script>
   (() => {
-    const WORDS = `the be to of and a in that have it for not on with he as you do at this but his by from they we say her she or an will my one all would there their what so up out if about who get which go me when make can like time no just him know take people into year your good some could them see other than then now look only come its over think also back after use two how our work first well way even new want because any these give day most us game code play level score pixel player jump shoot blob slime sword card deck trail mountain river forest samurai honor quick brown fox lazy dog web page build bug fix loop array string number function object class style color design debug script canvas mouse key press start pause reset win lose boss quest coin power health speed light dark night sun moon star fire water earth wind stone path hike map camp tent friend team world place great small large long little old right left high low big next early young important few public bad same able`.split(' ');
+    // Common English words
+    const WORDS = `the be to of and a in that have it for not on with he as you do at this but his by from they we say her she or an will my one all would there their what so up out if about who get which go me when make can like time no just him know take people into year your good some could them see other than then now look only come its over think also back after use two how our work first well way even new want because any these give day most us home water room house school point story fact month lot study book eye job word business issue side kind head far black long both little since provide service around friend important family name city country number group problem part place case week company system program question during night move live never hand show large every between run three left right open seem together next white children begin got walk example paper often always music those mark letter until mile river car feet care second enough plain girl usual ready above ever red list though feel talk bird soon body dog direct leave song measure door product short class wind happen complete ship area half rock order fire south piece told knew pass top whole king space heard best hour better true hundred five remember step early hold west ground interest reach fast sing listen six table travel less morning ten simple several toward lay against pattern slow center love person money serve appear road map rain rule pull cold notice voice unit power town fine certain fly fall lead dark machine note wait plan figure star box field rest correct able done drive stood contain front teach final gave green quick develop ocean warm free minute strong special mind behind clear produce street course stay wheel full force blue object decide surface deep moon island foot busy test record boat common gold possible plane dry wonder laugh thousand ago ran check game shape hot miss brought heat snow bring yes distant fill east paint language among web page build fix code design light path`.split(' ');
     const BEST_KEY = 'speed-typer-best';
+    const OPTIONS_KEY = 'speed-typer-options';
+    const CONTRACTIONS = ["don't", "it's", "can't", "I'm", "you're", "won't", "that's", "isn't", "we're", "they're", "didn't", "let's"];
     const store = {
       get(key) { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } },
       set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable */ } },
@@ -189,7 +194,13 @@
     const results = document.getElementById('results');
     const lengthButtons = document.querySelectorAll('[data-seconds]');
 
-    let duration = 30;
+    const options = store.get(OPTIONS_KEY);
+    let duration = [15, 30, 60].includes(options.duration) ? options.duration : 30;
+    let punctuation = options.punctuation === true;
+    let sentenceStart = true;
+    let sentenceLength = 0;
+    // Punctuation runs keep their own best scores, since they're slower to type
+    const bestKey = () => (punctuation ? `${duration}p` : String(duration));
     let words = [];
     let wordEls = [];
     let index = 0;
@@ -202,7 +213,24 @@
     let finished = false;
     let scrollOffset = 0;
 
-    const randomWord = () => WORDS[Math.floor(Math.random() * WORDS.length)];
+    const pick = (list) => list[Math.floor(Math.random() * list.length)];
+    // With punctuation on, words form rough sentences: a capital to start, the odd comma,
+    // contractions, and a period or question mark to finish
+    function randomWord() {
+      let word = punctuation && Math.random() < 0.08 ? pick(CONTRACTIONS) : pick(WORDS);
+      if (!punctuation) return word;
+      if (sentenceStart) word = word[0].toUpperCase() + word.slice(1);
+      sentenceStart = false;
+      sentenceLength += 1;
+      if (sentenceLength >= 4 && Math.random() < 0.2) {
+        word += Math.random() < 0.15 ? '?' : '.';
+        sentenceStart = true;
+        sentenceLength = 0;
+      } else if (sentenceLength >= 2 && Math.random() < 0.1) {
+        word += ',';
+      }
+      return word;
+    }
 
     function addWords(count) {
       for (let i = 0; i < count; i++) {
@@ -228,6 +256,8 @@
       startTime = 0;
       finished = false;
       scrollOffset = 0;
+      sentenceStart = true;
+      sentenceLength = 0;
       input.value = '';
       input.disabled = false;
       wordsEl.innerHTML = '';
@@ -239,7 +269,7 @@
       timeEl.textContent = duration;
       wpmEl.textContent = '0';
       accEl.textContent = '100%';
-      const best = store.get(BEST_KEY)[duration];
+      const best = store.get(BEST_KEY)[bestKey()];
       bestEl.textContent = best ? best : '—';
       renderWord();
       input.focus({ preventScroll: true });
@@ -320,22 +350,22 @@
       const accuracy = keystrokes ? Math.round((correctKeystrokes / keystrokes) * 100) : 0;
       const correctWords = committed.filter((entry, i) => entry === words[i]).length;
       const allBest = store.get(BEST_KEY);
-      const isBest = wpm > (allBest[duration] || 0);
+      const isBest = wpm > (allBest[bestKey()] || 0);
       if (isBest) {
-        allBest[duration] = wpm;
+        allBest[bestKey()] = wpm;
         store.set(BEST_KEY, allBest);
       }
 
       timeEl.textContent = '0';
       wpmEl.textContent = wpm;
       accEl.textContent = `${accuracy}%`;
-      bestEl.textContent = allBest[duration] || '—';
+      bestEl.textContent = allBest[bestKey()] || '—';
       document.getElementById('r-wpm').textContent = wpm;
       document.getElementById('r-acc').textContent = `${accuracy}%`;
       document.getElementById('r-words').textContent = correctWords;
       document.getElementById('r-miss').textContent = keystrokes - correctKeystrokes;
       document.getElementById('r-chars').textContent = keystrokes;
-      document.getElementById('r-badge').textContent = isBest && wpm > 0 ? 'NEW PERSONAL BEST!' : `${duration}-SECOND TEST`;
+      document.getElementById('r-badge').textContent = isBest && wpm > 0 ? 'NEW PERSONAL BEST!' : `${duration}-SECOND TEST${punctuation ? ' WITH PUNCTUATION' : ''}`;
       showMissedWords();
       results.hidden = false;
       document.getElementById('restart').focus({ preventScroll: true });
@@ -445,10 +475,21 @@
       button.addEventListener('click', () => {
         duration = Number(button.dataset.seconds);
         lengthButtons.forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+        store.set(OPTIONS_KEY, { duration, punctuation });
         reset();
       });
     });
     document.getElementById('restart').addEventListener('click', reset);
+    const punctuationButton = document.getElementById('punctuation');
+    punctuationButton.addEventListener('click', () => {
+      punctuation = !punctuation;
+      punctuationButton.setAttribute('aria-pressed', String(punctuation));
+      store.set(OPTIONS_KEY, { duration, punctuation });
+      reset();
+    });
+    // Saved choices
+    lengthButtons.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.seconds) === duration)));
+    punctuationButton.setAttribute('aria-pressed', String(punctuation));
     window.addEventListener('resize', () => { if (wordEls.length) placeCaret(); });
     document.fonts?.ready.then(() => { if (wordEls.length) placeCaret(); });
 

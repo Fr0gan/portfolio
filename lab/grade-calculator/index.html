@@ -68,7 +68,7 @@
     .hint { margin-top: 12px; color: var(--muted); font-size: 0.88rem; }
 
     .grade { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
-    .grade__value { font-family: var(--font-head); font-size: clamp(2.6rem, 8vw, 3.4rem); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+    .grade__value { font-family: var(--font-head); font-size: clamp(2.6rem, 8vw, 3.4rem); font-weight: 700; line-height: 1; }
     .grade__letter {
       padding: 4px 12px;
       border-radius: 8px;
@@ -96,7 +96,7 @@
     }
     .planner input:focus, .planner select:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
     .needed { padding: 14px 16px; border-radius: 10px; background: var(--surface-2); }
-    .needed strong { display: block; font-family: var(--font-head); font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+    .needed strong { display: block; font-family: var(--font-head); font-size: 1.6rem; }
     .needed[data-state="safe"] strong { color: var(--success); }
     .needed[data-state="hard"] strong { color: var(--warning); }
     .needed[data-state="impossible"] strong { color: var(--danger); }
@@ -105,6 +105,17 @@
     .scale { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; list-style: none; font-family: var(--font-mono); font-size: 0.8rem; }
     .scale li { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); }
     .scale li.is-current { border-color: var(--accent); color: var(--text); }
+    .scale-choice { display: grid; gap: 6px; margin-bottom: 12px; color: var(--muted); font-size: 0.88rem; font-weight: 500; }
+    .scale-choice select {
+      max-width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    .scale-choice select:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
     .scale b { color: var(--text); }
 
     @media (max-width: 860px) {
@@ -162,17 +173,7 @@
               <input id="final-weight" type="number" min="1" max="100" step="1" inputmode="decimal" />
             </label>
             <label>Grade I want
-              <select id="target">
-                <option value="93">A (93%)</option>
-                <option value="90">A− (90%)</option>
-                <option value="87">B+ (87%)</option>
-                <option value="83">B (83%)</option>
-                <option value="80">B− (80%)</option>
-                <option value="77">C+ (77%)</option>
-                <option value="73">C (73%)</option>
-                <option value="70">C− (70%)</option>
-                <option value="60">D− (60%)</option>
-              </select>
+              <select id="target"></select>
             </label>
           </div>
           <div class="needed" id="needed" aria-live="polite">
@@ -183,8 +184,14 @@
 
         <section class="panel" aria-labelledby="scale-title">
           <h2 class="panel__title" id="scale-title" style="margin-bottom: 12px">Letter scale</h2>
+          <label class="scale-choice">Scale
+            <select id="scale-choice">
+              <option value="plusminus">With plus and minus (A from 93%)</option>
+              <option value="tenpoint">10-point (A from 90%)</option>
+            </select>
+          </label>
           <ul class="scale" id="scale"></ul>
-          <p class="hint">A common US scale. Check your syllabus, since schools differ.</p>
+          <p class="hint">Pick the scale your syllabus uses. Schools differ, so check where each letter starts.</p>
         </section>
       </div>
     </div>
@@ -195,7 +202,11 @@
   <script>
   (() => {
     const STORAGE_KEY = 'grade-calculator-v1';
-    const SCALE = [[93, 'A'], [90, 'A−'], [87, 'B+'], [83, 'B'], [80, 'B−'], [77, 'C+'], [73, 'C'], [70, 'C−'], [67, 'D+'], [63, 'D'], [60, 'D−'], [0, 'F']];
+    const SCALES = {
+      plusminus: [[93, 'A'], [90, 'A−'], [87, 'B+'], [83, 'B'], [80, 'B−'], [77, 'C+'], [73, 'C'], [70, 'C−'], [67, 'D+'], [63, 'D'], [60, 'D−'], [0, 'F']],
+      tenpoint: [[90, 'A'], [80, 'B'], [70, 'C'], [60, 'D'], [0, 'F']],
+    };
+    let SCALE = SCALES.plusminus;
     const SAMPLE = {
       rows: [
         { name: 'Homework', weight: '20', score: '92' },
@@ -232,7 +243,21 @@
     const finalWeight = $('final-weight');
     const target = $('target');
     finalWeight.value = state.finalWeight;
-    target.value = state.target;
+
+    // The target list follows the scale; a target that isn't on the new scale moves to the
+    // highest letter at or below it, so B+ (87%) becomes B (80%) rather than an A
+    function fillTargets(wanted) {
+      const previous = Number(wanted);
+      target.innerHTML = '';
+      SCALE.filter(([min]) => min > 0).forEach(([min, letter]) => target.append(new Option(`${letter} (${min}%)`, String(min))));
+      const options = [...target.options].map((o) => Number(o.value));
+      const pick = options.find((v) => v <= previous) ?? options[options.length - 1];
+      target.value = String(Number.isFinite(previous) ? pick : options[2] ?? options[0]);
+    }
+    const scaleChoice = $('scale-choice');
+    scaleChoice.value = SCALES[state.scale] ? state.scale : 'plusminus';
+    SCALE = SCALES[scaleChoice.value];
+    fillTargets(state.target);
 
     function renderRows(focusIndex) {
       rowsEl.innerHTML = '';
@@ -346,6 +371,7 @@
 
       state.finalWeight = finalWeight.value;
       state.target = target.value;
+      state.scale = scaleChoice.value;
       store.set(state);
     }
 
@@ -363,6 +389,11 @@
     });
     finalWeight.addEventListener('input', update);
     target.addEventListener('change', update);
+    scaleChoice.addEventListener('change', () => {
+      SCALE = SCALES[scaleChoice.value];
+      fillTargets(target.value);
+      update();
+    });
 
     renderRows();
     update();
