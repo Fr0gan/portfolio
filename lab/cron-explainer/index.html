@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Use the light/dark choice saved on the homepage -->
+  <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+  <title>Cron Explainer | Logan Loftus</title>
+  <meta name="description" content="Turn a cron schedule into plain English, see what each field means, and list the next times it will run in your time zone or UTC." />
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../projects/projects.css" />
+  <style>
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .panel__title { font-family: var(--font-head); font-size: 1.1rem; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 16px; }
+
+    .expr label { color: var(--muted); font-size: 0.88rem; font-weight: 500; }
+    .expr input {
+      width: 100%;
+      margin-top: 6px;
+      padding: 12px 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: clamp(1.1rem, 4vw, 1.4rem);
+      letter-spacing: 0.04em;
+    }
+    .expr input:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .expr input[aria-invalid="true"] { border-color: var(--danger); }
+    .presets { display: flex; flex-wrap: wrap; gap: 6px; }
+    .presets button {
+      padding: 4px 10px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    .presets button:hover { border-color: var(--accent); color: var(--text); }
+    .meaning { padding: 16px; border-radius: 10px; background: var(--surface-2); }
+    .meaning__text { font-family: var(--font-head); font-size: clamp(1.25rem, 4vw, 1.6rem); font-weight: 600; line-height: 1.3; }
+    .meaning__note { margin-top: 8px; color: var(--muted); font-size: 0.9rem; }
+    .meaning.is-error .meaning__text { color: var(--danger); font-size: 1.1rem; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { padding: 8px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    thead th { color: var(--muted); font-family: var(--font-mono); font-size: 0.7rem; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; }
+    td code { font-family: var(--font-mono); }
+    td.values { color: var(--muted); overflow-wrap: anywhere; }
+    tbody th { font-weight: 500; white-space: nowrap; }
+
+    .runs__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+    .runs { display: grid; list-style: none; counter-reset: run; }
+    .runs li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 8px 2px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+    .runs li:last-child { border-bottom: 0; }
+    .runs .when { font-weight: 500; }
+    .runs .from-now { color: var(--muted); font-size: 0.88rem; }
+    .hint { color: var(--muted); font-size: 0.86rem; }
+
+    @media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="../../index.html">← Back to portfolio</a>
+    <span class="topbar__title">Lab · Cron Explainer</span>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>Cron Explainer</h1>
+      <p>Paste a cron schedule to read it in plain English, see what each of the five fields means, and check the next times it will run, in your time zone or in UTC.</p>
+    </div>
+
+    <div class="stack">
+      <section class="panel expr" aria-labelledby="expr-label">
+        <div>
+          <label id="expr-label" for="expr">Cron expression</label>
+          <input id="expr" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="meaning" />
+        </div>
+        <div class="presets" role="group" aria-label="Examples">
+          <button type="button" data-expr="*/15 * * * *">Every 15 minutes</button>
+          <button type="button" data-expr="0 * * * *">Hourly</button>
+          <button type="button" data-expr="0 9 * * 1-5">Weekdays at 9</button>
+          <button type="button" data-expr="30 2 * * 0">Sundays at 2:30</button>
+          <button type="button" data-expr="0 0 1 * *">First of the month</button>
+          <button type="button" data-expr="0 9,17 * * MON-FRI">9 and 5 on weekdays</button>
+          <button type="button" data-expr="@yearly">@yearly</button>
+        </div>
+        <div class="meaning" id="meaning" role="status">
+          <p class="meaning__text" id="meaning-text"></p>
+          <p class="meaning__note" id="meaning-note" hidden></p>
+        </div>
+      </section>
+
+      <div class="layout">
+        <section class="panel" aria-labelledby="fields-title">
+          <h2 class="panel__title" id="fields-title">Field by field</h2>
+          <table>
+            <thead><tr><th scope="col">Field</th><th scope="col">Value</th><th scope="col">Matches</th></tr></thead>
+            <tbody id="fields"></tbody>
+          </table>
+          <p class="hint">Each field takes a number, <code>*</code> for any, a list like <code>1,15</code>, a range like <code>1-5</code>, or a step like <code>*/10</code>. Months and weekdays can be names like <code>JAN</code> or <code>MON</code>.</p>
+        </section>
+
+        <section class="panel" aria-labelledby="runs-title">
+          <div class="runs__head">
+            <h2 class="panel__title" id="runs-title">Next runs</h2>
+            <div class="segmented" role="group" aria-label="Time zone">
+              <button type="button" data-zone="local" aria-pressed="true" id="zone-local">Your time</button>
+              <button type="button" data-zone="utc" aria-pressed="false">UTC</button>
+            </div>
+          </div>
+          <ol class="runs" id="runs"></ol>
+          <p class="hint" id="zone-hint"></p>
+        </section>
+      </div>
+    </div>
+
+    <p class="footnote">A Lab experiment, written in plain JavaScript. It follows standard five-field cron as used by Linux crontab and GitHub Actions. When both the day-of-month and day-of-week fields are restricted, a day that matches either one counts, which surprises a lot of people. Times that a daylight saving change skips are left out, as most cron daemons do. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/cron-explainer" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+  </main>
+
+  <script>
+  (() => {
+    const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const FIELDS = [
+      { name: 'Minute', min: 0, max: 59 },
+      { name: 'Hour', min: 0, max: 23 },
+      { name: 'Day of month', min: 1, max: 31 },
+      { name: 'Month', min: 1, max: 12, names: MONTHS.map((m) => m.slice(0, 3).toUpperCase()) },
+      { name: 'Day of week', min: 0, max: 7, names: DAYS.map((d) => d.slice(0, 3).toUpperCase()) },
+    ];
+    const MACROS = { '@yearly': '0 0 1 1 *', '@annually': '0 0 1 1 *', '@monthly': '0 0 1 * *', '@weekly': '0 0 * * 0', '@daily': '0 0 * * *', '@midnight': '0 0 * * *', '@hourly': '0 * * * *' };
+    const list = new Intl.ListFormat('en-US', { type: 'conjunction' });
+    const ordinal = (n) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
+    const hour12 = (h, m = 0) => `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+    const hourName = (h) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
+
+    // ---------- Parsing ----------
+    class CronError extends Error {}
+
+    function parseValue(text, field, index) {
+      const upper = text.toUpperCase();
+      if (field.names && field.names.includes(upper)) return field.names.indexOf(upper) + (index === 3 ? 1 : 0);
+      if (!/^\d+$/.test(text)) throw new CronError(`${field.name}: "${text}" isn't a number${field.names ? ' or a name' : ''}.`);
+      const n = Number(text);
+      if (n < field.min || n > field.max) throw new CronError(`${field.name}: ${n} is out of range. Use ${field.min} to ${field.max}.`);
+      return n;
+    }
+
+    // A field becomes a set of allowed values plus the parts it was written as
+    function parseField(text, index) {
+      const field = FIELDS[index];
+      const values = new Set();
+      const parts = text.split(',').map((piece) => {
+        const m = /^(\*|[A-Za-z0-9]+)(?:-([A-Za-z0-9]+))?(?:\/(\d+))?$/.exec(piece);
+        if (!m) throw new CronError(`${field.name}: "${piece}" isn't valid. Use a number, *, a range like 1-5, a list like 1,3 or a step like */5.`);
+        const step = m[3] === undefined ? 1 : Number(m[3]);
+        if (m[3] !== undefined && step < 1) throw new CronError(`${field.name}: a step must be 1 or more.`);
+        let from;
+        let to;
+        if (m[1] === '*') {
+          if (m[2] !== undefined) throw new CronError(`${field.name}: "${piece}" isn't valid.`);
+          from = field.min;
+          to = index === 4 ? 6 : field.max;
+        } else {
+          from = parseValue(m[1], field, index);
+          // "5/15" means from 5 to the end, every 15
+          to = m[2] !== undefined ? parseValue(m[2], field, index) : m[3] !== undefined ? (index === 4 ? 6 : field.max) : from;
+          if (to < from) throw new CronError(`${field.name}: the range ${m[1]}-${m[2]} goes backwards.`);
+        }
+        for (let v = from; v <= to; v += step) values.add(index === 4 && v === 7 ? 0 : v);
+        return { star: m[1] === '*', from, to, step, single: m[1] !== '*' && m[2] === undefined && m[3] === undefined };
+      });
+      return { text, values, parts, star: text === '*', startsWithStar: text.startsWith('*') };
+    }
+
+    function parse(input) {
+      let text = input.trim().replace(/\s+/g, ' ');
+      if (!text) throw new CronError('Type a cron expression, or pick an example.');
+      const macro = text.toLowerCase();
+      if (macro === '@reboot') throw new CronError('@reboot runs once when the machine starts, so it has no schedule to show.');
+      if (macro.startsWith('@')) {
+        if (!MACROS[macro]) throw new CronError(`${text} isn't a known shortcut. Try @hourly, @daily, @weekly, @monthly or @yearly.`);
+        text = MACROS[macro];
+      }
+      const pieces = text.split(' ');
+      if (pieces.includes('?') || pieces.length === 6 || pieces.length === 7) {
+        throw new CronError(`This has ${pieces.length} fields${pieces.includes('?') ? ' and a ?' : ''}, like Quartz or Spring schedules, which start with seconds. Standard cron has five: minute, hour, day of month, month and day of week.`);
+      }
+      if (pieces.length !== 5) throw new CronError(`Cron needs 5 fields separated by spaces, and this has ${pieces.length}.`);
+      return { text, fields: pieces.map(parseField) };
+    }
+
+    // ---------- Plain English ----------
+    const onlySingles = (f) => f.parts.every((p) => p.single);
+    const starStep = (f) => (f.parts.length === 1 && f.parts[0].star ? f.parts[0].step : 0);
+    function partsText(f, name) {
+      return list.format(f.parts.map((p) => {
+        if (p.star) return p.step === 1 ? 'any' : `every ${ordinal(p.step)}`;
+        if (p.single) return name(p.from);
+        const range = `${name(p.from)} through ${name(p.to)}`;
+        return p.step > 1 ? `every ${ordinal(p.step)} from ${range}` : range;
+      }));
+    }
+
+    function describeTime(minute, hour) {
+      const mStep = starStep(minute);
+      const hStep = starStep(hour);
+      if (minute.star && hour.star) return 'Every minute';
+      if (mStep > 1 && hour.star) return `Every ${mStep} minutes`;
+      if (onlySingles(minute) && onlySingles(hour) && minute.values.size * hour.values.size <= 6) {
+        const times = [];
+        [...hour.values].sort((a, b) => a - b).forEach((h) => [...minute.values].sort((a, b) => a - b).forEach((m) => times.push(hour12(h, m))));
+        return `At ${list.format(times)}`;
+      }
+      if (onlySingles(minute) && hour.star) {
+        const ms = [...minute.values].sort((a, b) => a - b);
+        if (ms.length === 1 && ms[0] === 0) return 'At the start of every hour';
+        return `At ${ms.length === 1 ? 'minute' : 'minutes'} ${list.format(ms.map(String))} past every hour`;
+      }
+      if (onlySingles(minute) && hStep > 1) {
+        const ms = [...minute.values].sort((a, b) => a - b);
+        const at = ms.length === 1 && ms[0] === 0 ? 'on the hour' : `at ${ms.length === 1 ? 'minute' : 'minutes'} ${list.format(ms.map(String))}`;
+        return `Every ${hStep} hours, ${at}`;
+      }
+      const minutesText = minute.star ? 'Every minute' : mStep > 1 ? `Every ${mStep} minutes` : `At ${minute.values.size === 1 ? 'minute' : 'minutes'} ${partsText(minute, String)}`;
+      let hoursText;
+      if (hStep > 1) hoursText = `during every ${hStep === 2 ? 'other' : ordinal(hStep)} hour`;
+      else if (hour.values.size === 1) hoursText = `during the ${hourName([...hour.values][0])} hour`;
+      else hoursText = `during the hours ${partsText(hour, hourName)}`;
+      return `${minutesText}, ${hoursText}`;
+    }
+
+    // "on the 1st and 15th of the month", "on Monday through Friday", "in every 3rd month"
+    function dayOfMonthText(f) {
+      if (f.star) return '';
+      if (f.startsWithStar) return `on every ${starStep(f) === 2 ? 'other' : ordinal(starStep(f))} day of the month`;
+      return `on the ${partsText(f, ordinal)} of the month`;
+    }
+    function dayOfWeekText(f) {
+      if (f.star) return '';
+      if (f.startsWithStar) return `on every ${starStep(f) === 2 ? 'other' : ordinal(starStep(f))} day of the week, starting Sunday`;
+      return `on ${partsText(f, (d) => DAYS[d % 7])}`;
+    }
+    function monthText(f) {
+      if (f.star) return '';
+      if (f.startsWithStar) return `in every ${starStep(f) === 2 ? 'other' : ordinal(starStep(f))} month, starting in January`;
+      return `in ${partsText(f, (m) => MONTHS[m - 1])}`;
+    }
+
+    function describe(spec) {
+      const [minute, hour, dom, month, dow] = spec.fields;
+      const pieces = [describeTime(minute, hour)];
+      const days = dayOfMonthText(dom);
+      const weekdays = dayOfWeekText(dow);
+      // With both day fields restricted, a day that matches either one counts
+      if (days && weekdays && !dom.startsWithStar && !dow.startsWithStar) pieces.push(`${days}, or ${weekdays}`);
+      else pieces.push(days, weekdays);
+      pieces.push(monthText(month));
+      return pieces.filter(Boolean).join(', ');
+    }
+
+    function fieldValues(f, index) {
+      if (f.star) return index === 4 ? 'Any day' : 'Any';
+      const sorted = [...f.values].sort((a, b) => a - b);
+      const name = index === 3 ? (v) => MONTHS[v - 1].slice(0, 3) : index === 4 ? (v) => DAYS[v].slice(0, 3) : String;
+      const shown = sorted.slice(0, 16).map(name).join(', ');
+      return sorted.length > 16 ? `${shown} … (${sorted.length} values)` : shown;
+    }
+
+    // ---------- Next runs ----------
+    function matchesDay(spec, y, m, d) {
+      const [, , dom, month, dow] = spec.fields;
+      if (!month.values.has(m + 1)) return false;
+      const weekday = new Date(Date.UTC(y, m, d)).getUTCDay();
+      const domOk = dom.values.has(d);
+      const dowOk = dow.values.has(weekday);
+      // Linux cron: if either day field starts with *, both must match; otherwise either may
+      if (dom.startsWithStar || dow.startsWithStar) return domOk && dowOk;
+      return domOk || dowOk;
+    }
+
+    function nextRuns(spec, after, count, utc) {
+      const runs = [];
+      const hours = [...spec.fields[1].values].sort((a, b) => a - b);
+      const minutes = [...spec.fields[0].values].sort((a, b) => a - b);
+      const start = new Date(after);
+      let y = utc ? start.getUTCFullYear() : start.getFullYear();
+      let m = utc ? start.getUTCMonth() : start.getMonth();
+      let d = utc ? start.getUTCDate() : start.getDate();
+      // Look up to five years ahead, a day at a time
+      for (let day = 0; day < 366 * 5 && runs.length < count; day += 1) {
+        const cal = new Date(Date.UTC(y, m, d + day));
+        const [cy, cm, cd] = [cal.getUTCFullYear(), cal.getUTCMonth(), cal.getUTCDate()];
+        if (!matchesDay(spec, cy, cm, cd)) continue;
+        for (const h of hours) {
+          for (const mi of minutes) {
+            const t = utc ? new Date(Date.UTC(cy, cm, cd, h, mi)) : new Date(cy, cm, cd, h, mi);
+            // A local time that daylight saving skips doesn't exist, so it can't run
+            if (!utc && (t.getHours() !== h || t.getMinutes() !== mi || t.getDate() !== cd)) continue;
+            if (t.getTime() > after) runs.push(t);
+            if (runs.length >= count) return runs;
+          }
+        }
+      }
+      return runs;
+    }
+
+    // ---------- Page ----------
+    const $ = (id) => document.getElementById(id);
+    const store = {
+      get() { try { return JSON.parse(localStorage.getItem('cron-explainer')) || {}; } catch { return {}; } },
+      set(v) { try { localStorage.setItem('cron-explainer', JSON.stringify(v)); } catch { /* storage unavailable */ } },
+    };
+    const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'your time zone';
+    $('zone-local').textContent = `Your time (${localZone.split('/').pop().replace(/_/g, ' ')})`;
+    let zone = 'local';
+
+    function relative(ms) {
+      const minutes = Math.round(ms / 60000);
+      if (minutes < 60) return `in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+      const hours = Math.round(minutes / 60);
+      if (hours < 48) return `in ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+      const days = Math.round(hours / 24);
+      if (days < 60) return `in ${days} days`;
+      const months = Math.round(days / 30.44);
+      return months < 24 ? `in ${months} months` : `in ${Math.round(days / 365.25)} years`;
+    }
+
+    function render() {
+      const text = $('expr').value;
+      store.set({ expr: text, zone });
+      document.querySelectorAll('[data-zone]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.zone === zone)));
+      const meaning = $('meaning');
+      const note = $('meaning-note');
+      const fieldsEl = $('fields');
+      const runsEl = $('runs');
+      fieldsEl.textContent = '';
+      runsEl.textContent = '';
+      note.hidden = true;
+      let spec;
+      try {
+        spec = parse(text);
+      } catch (error) {
+        if (!(error instanceof CronError)) throw error;
+        meaning.classList.add('is-error');
+        $('meaning-text').textContent = error.message;
+        $('expr').setAttribute('aria-invalid', 'true');
+        $('zone-hint').textContent = '';
+        return;
+      }
+      meaning.classList.remove('is-error');
+      $('expr').setAttribute('aria-invalid', 'false');
+      $('meaning-text').textContent = describe(spec);
+      const [, , dom, , dow] = spec.fields;
+      const notes = [];
+      if (text.trim().startsWith('@')) notes.push(`${text.trim()} is short for ${spec.text}.`);
+      if (!dom.startsWithStar && !dow.startsWithStar) notes.push('Both day fields are set, so cron runs on days that match either one, not only days that match both.');
+      if (notes.length) { note.textContent = notes.join(' '); note.hidden = false; }
+
+      spec.fields.forEach((f, i) => {
+        const tr = document.createElement('tr');
+        const th = document.createElement('th');
+        th.scope = 'row';
+        th.textContent = FIELDS[i].name;
+        const value = document.createElement('td');
+        const code = document.createElement('code');
+        code.textContent = f.text;
+        value.append(code);
+        const matches = document.createElement('td');
+        matches.className = 'values';
+        matches.textContent = fieldValues(f, i);
+        tr.append(th, value, matches);
+        fieldsEl.append(tr);
+      });
+
+      const now = Date.now();
+      const runs = nextRuns(spec, now, 10, zone === 'utc');
+      const format = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: zone === 'utc' ? 'UTC' : undefined });
+      if (!runs.length) {
+        const li = document.createElement('li');
+        li.textContent = 'This schedule never runs: no matching date in the next five years. Check the day and month, for example February 30th.';
+        runsEl.append(li);
+      }
+      runs.forEach((t) => {
+        const li = document.createElement('li');
+        li.dataset.time = t.toISOString();
+        const when = document.createElement('span');
+        when.className = 'when';
+        when.textContent = format.format(t);
+        const from = document.createElement('span');
+        from.className = 'from-now';
+        from.textContent = relative(t.getTime() - now);
+        li.append(when, from);
+        runsEl.append(li);
+      });
+      $('zone-hint').textContent = zone === 'utc'
+        ? 'Shown in UTC. GitHub Actions and many servers run cron schedules in UTC.'
+        : `Shown in ${localZone}. If the schedule runs on a server, check which time zone it uses. GitHub Actions uses UTC.`;
+    }
+
+    $('expr').addEventListener('input', render);
+    document.querySelectorAll('[data-expr]').forEach((b) => b.addEventListener('click', () => { $('expr').value = b.dataset.expr; render(); }));
+    document.querySelectorAll('[data-zone]').forEach((b) => b.addEventListener('click', () => { zone = b.dataset.zone; render(); }));
+
+    const saved = store.get();
+    zone = saved.zone === 'utc' ? 'utc' : 'local';
+    $('expr').value = typeof saved.expr === 'string' ? saved.expr : '0 9 * * 1-5';
+    render();
+  })();
+  </script>
+</body>
+</html>
