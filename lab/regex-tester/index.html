@@ -44,6 +44,19 @@
     }
     .pattern__flags { color: var(--accent); font-size: 1rem; min-width: 1ch; }
     .flags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .examples { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+    .examples label { color: var(--muted); font-size: 0.88rem; font-weight: 500; }
+    .examples select {
+      min-width: 0;
+      max-width: 100%;
+      padding: 6px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.92rem;
+    }
+    .examples select:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
     .flag {
       display: inline-flex;
       align-items: center;
@@ -149,6 +162,12 @@
           <button class="flag" type="button" data-flag="u" aria-pressed="false"><code>u</code> unicode</button>
         </div>
         <p class="error" id="error" role="alert" hidden></p>
+        <div class="examples">
+          <label for="examples">Start from an example</label>
+          <select id="examples">
+            <option value="">Choose a pattern…</option>
+          </select>
+        </div>
 
         <label class="label" for="text">Test text</label>
         <textarea id="text" spellcheck="false"></textarea>
@@ -208,6 +227,30 @@
   (() => {
     const LIMIT = 1000;
     const TIMEOUT = 1000;
+    // Each example shows matches and near misses, plus a replacement where one is useful
+    const EXAMPLES = [
+      { name: 'Email addresses', pattern: String.raw`[\w.+-]+@[\w-]+(?:\.[\w-]+)+`, flags: 'gi', replacement: '[email]',
+        text: 'Write to hello@example.com or support+billing@mail.example.org.\nNot addresses: @handle, name@, user@localhost' },
+      { name: 'Web links', pattern: String.raw`https?:\/\/[\w.-]+(?:\/[\w./?%&=#-]*)?`, flags: 'gi', replacement: '<$&>',
+        text: 'Docs: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Regular_expressions\nSite: http://example.com and https://fr0gan.github.io/portfolio/\nNot links: example.com, ftp://files.example.com' },
+      { name: 'US phone numbers', pattern: String.raw`\(?\b(\d{3})\)?[-. ]?(\d{3})[-. ](\d{4})\b`, flags: 'g', replacement: '($1) $2-$3',
+        text: 'Call (555) 123-4567 or 555.987.6543.\nAlso 555-246-8100.\nNot phone numbers: 12345-67890, 555-12-345' },
+      { name: 'Dates (YYYY-MM-DD)', pattern: String.raw`\b(?<year>\d{4})-(?<month>0[1-9]|1[0-2])-(?<day>0[1-9]|[12]\d|3[01])\b`, flags: 'g', replacement: '$<month>/$<day>/$<year>',
+        text: 'Due 2026-12-04, moved to 2027-01-15.\nNot dates: 2026-13-01, 2026-00-10, 20261204' },
+      { name: '24-hour times', pattern: String.raw`\b(?:[01]\d|2[0-3]):[0-5]\d\b`, flags: 'g', replacement: '',
+        text: 'Standup 09:30, lunch 12:00, deploy 23:59.\nNot times: 24:00, 9:75, 123:45' },
+      { name: 'Hex colors', pattern: String.raw`#(?:[0-9a-f]{6}|[0-9a-f]{3})\b`, flags: 'gi', replacement: '',
+        text: 'Accent #2742D6, text #151922, short #fff.\nNot colors: #12, #ggg, #1234567' },
+      { name: 'IPv4 addresses', pattern: String.raw`\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b`, flags: 'g', replacement: '',
+        text: 'Server 192.168.1.20, gateway 10.0.0.1, DNS 8.8.8.8.\nNot addresses: 256.1.1.1, 192.168.1' },
+      { name: 'Repeated words', pattern: String.raw`\b(\w+)\s+\1\b`, flags: 'gi', replacement: '$1',
+        text: 'This is is a test of the the pattern.\nIt catches Paris in the\nthe spring too.' },
+      { name: 'Trailing spaces', pattern: String.raw`[ \t]+$`, flags: 'gm', replacement: '',
+        text: 'first line   \nsecond line\t\nclean line\nlast line  ' },
+      { name: 'Straight quotes to curly', pattern: String.raw`"([^"]*)"`, flags: 'g', replacement: '“$1”',
+        text: 'She said "hello" and then "goodbye".' },
+    ];
+
     const SAMPLE = {
       pattern: '(?<year>\\d{4})-(?<month>\\d{2})-(?<day>\\d{2})',
       text: 'Release notes\n2026-10-29: Replaced the browser games with web projects.\n2026-11-04: Added the theme switch and project filters.\nNext review: 2026-12-01 (tentative)',
@@ -382,6 +425,21 @@
     }
 
     // Returns true when the address held a shared pattern
+    const examples = $('examples');
+    EXAMPLES.forEach((example, i) => examples.append(new Option(example.name, String(i))));
+    examples.addEventListener('change', () => {
+      const example = EXAMPLES[Number(examples.value)];
+      if (!example) return;
+      patternInput.value = example.pattern;
+      textInput.value = example.text;
+      replacementInput.value = example.replacement;
+      flagButtons.forEach((b) => b.setAttribute('aria-pressed', String(example.flags.includes(b.dataset.flag))));
+      $('note').textContent = '';
+      $('share-note').textContent = `Loaded “${example.name}”.`;
+      examples.value = '';
+      run();
+    });
+
     function loadFromHash() {
       const params = new URLSearchParams(location.hash.slice(1));
       if (!params.has('p') && !params.has('t')) return false;

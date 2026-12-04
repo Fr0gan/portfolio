@@ -6,7 +6,7 @@
   <!-- Use the light/dark choice saved on the homepage -->
   <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
   <title>Pixel Studio | Logan Loftus</title>
-  <meta name="description" content="A tiny pixel-art editor with pencil, fill, mirror mode, undo/redo and PNG export." />
+  <meta name="description" content="A tiny pixel-art editor with pencil, fill, line and rectangle tools, mirror mode, undo/redo and PNG or SVG export." />
   <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -42,6 +42,7 @@
     }
 
     .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .shape-hint { color: var(--muted); font-size: 0.84rem; line-height: 1.5; }
     .tool {
       display: flex;
       align-items: center;
@@ -104,7 +105,7 @@
   <main class="page">
     <div class="page-head">
       <h1>Pixel Studio</h1>
-      <p>A tiny pixel-art editor. It starts with my blob already drawn. Remix it or clear it and draw your own, then download your art as a PNG. Your drawing is saved in this browser automatically.</p>
+      <p>A tiny pixel-art editor. It starts with my blob already drawn. Remix it or clear it and draw your own with the pencil, fill, line and rectangle tools, then download your art as a PNG or SVG. Your drawing is saved in this browser automatically.</p>
     </div>
 
     <div class="studio">
@@ -120,10 +121,13 @@
             <button type="button" class="tool" data-tool="eraser" aria-pressed="false"><span aria-hidden="true">🧽</span>Eraser<kbd>E</kbd></button>
             <button type="button" class="tool" data-tool="fill" aria-pressed="false"><span aria-hidden="true">🪣</span>Fill<kbd>F</kbd></button>
             <button type="button" class="tool" data-tool="picker" aria-pressed="false"><span aria-hidden="true">💧</span>Picker<kbd>I</kbd></button>
+            <button type="button" class="tool" data-tool="line" aria-pressed="false"><span aria-hidden="true">📏</span>Line<kbd>L</kbd></button>
+            <button type="button" class="tool" data-tool="rect" aria-pressed="false"><span aria-hidden="true">⬜</span>Rectangle<kbd>R</kbd></button>
           </div>
           <div class="options">
             <label class="check"><input type="checkbox" id="mirror" /> Mirror drawing <kbd>M</kbd></label>
             <label class="check"><input type="checkbox" id="grid" checked /> Show grid <kbd>G</kbd></label>
+            <p class="shape-hint">Hold <kbd>Shift</kbd> while drawing a line to keep it straight or at 45°, or a rectangle to make a square.</p>
             <label class="field">Canvas
               <select class="select" id="size">
                 <option value="16">16 × 16</option>
@@ -321,6 +325,37 @@
       }
     }
 
+    // Shapes: Shift keeps lines straight or at 45° and turns rectangles into squares
+    function constrain(start, end, shape) {
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const clampCell = (c) => ({ x: Math.max(0, Math.min(size - 1, c.x)), y: Math.max(0, Math.min(size - 1, c.y)) });
+      if (shape === 'rect') {
+        const side = Math.max(Math.abs(dx), Math.abs(dy));
+        return clampCell({ x: start.x + Math.sign(dx || 1) * side, y: start.y + Math.sign(dy || 1) * side });
+      }
+      if (Math.abs(dx) > 2 * Math.abs(dy)) return { x: end.x, y: start.y };
+      if (Math.abs(dy) > 2 * Math.abs(dx)) return { x: start.x, y: end.y };
+      const len = Math.max(Math.abs(dx), Math.abs(dy));
+      return clampCell({ x: start.x + Math.sign(dx || 1) * len, y: start.y + Math.sign(dy || 1) * len });
+    }
+
+    function rectangle(a, b, value) {
+      const [x0, x1] = [Math.min(a.x, b.x), Math.max(a.x, b.x)];
+      const [y0, y1] = [Math.min(a.y, b.y), Math.max(a.y, b.y)];
+      for (let x = x0; x <= x1; x += 1) { setPixel(x, y0, value); setPixel(x, y1, value); }
+      for (let y = y0; y <= y1; y += 1) { setPixel(x0, y, value); setPixel(x1, y, value); }
+    }
+
+    // Redraw the shape from scratch on every move, so it can be dragged around before letting go
+    function drawShape(end, shiftKey) {
+      const target = shiftKey ? constrain(stroke.start, end, stroke.shape) : end;
+      pixels = stroke.before.slice();
+      if (stroke.shape === 'line') line(stroke.start, target, color);
+      else rectangle(stroke.start, target, color);
+      stroke.end = end;
+    }
+
     function floodFill(x, y, value) {
       const target = pixels[y * size + x];
       if (target === value) return;
@@ -335,10 +370,12 @@
       }
     }
 
-    function cellFromEvent(e) {
+    // With clamp, a pointer outside the canvas counts as the nearest edge cell (used while drawing shapes)
+    function cellFromEvent(e, clamp = false) {
       const rect = canvas.getBoundingClientRect();
-      const x = Math.floor(((e.clientX - rect.left) / rect.width) * size);
-      const y = Math.floor(((e.clientY - rect.top) / rect.height) * size);
+      let x = Math.floor(((e.clientX - rect.left) / rect.width) * size);
+      let y = Math.floor(((e.clientY - rect.top) / rect.height) * size);
+      if (clamp) { x = Math.max(0, Math.min(size - 1, x)); y = Math.max(0, Math.min(size - 1, y)); }
       if (x < 0 || y < 0 || x >= size || y >= size) return null;
       return { x, y };
     }
@@ -366,12 +403,24 @@
       }
 
       canvas.setPointerCapture(e.pointerId);
+      if (mode === 'line' || mode === 'rect') {
+        stroke = { mode: 'shape', shape: mode, before, start: cell, end: cell };
+        drawShape(cell, e.shiftKey);
+        render();
+        return;
+      }
       stroke = { mode, before, last: cell };
       setPixel(cell.x, cell.y, mode === 'eraser' ? null : color);
       render();
     });
 
     canvas.addEventListener('pointermove', (e) => {
+      if (stroke && stroke.mode === 'shape') {
+        drawShape(cellFromEvent(e, true), e.shiftKey);
+        hover = null;
+        render();
+        return;
+      }
       const cell = cellFromEvent(e);
       hover = e.pointerType === 'mouse' ? cell : null;
       if (stroke && cell) {
@@ -544,7 +593,8 @@
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.target.closest('input, select, textarea')) return;
+      // Only fields that take typing block shortcuts; a focused checkbox (after clicking Mirror) shouldn't
+      if (e.target.closest('input:not([type="checkbox"]):not([type="range"]):not([type="color"]), select, textarea')) return;
       const key = e.key.toLowerCase();
       if ((e.metaKey || e.ctrlKey) && key === 'z') {
         e.preventDefault();
@@ -558,7 +608,7 @@
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const tools = { b: 'pencil', p: 'pencil', e: 'eraser', f: 'fill', i: 'picker' };
+      const tools = { b: 'pencil', p: 'pencil', e: 'eraser', f: 'fill', i: 'picker', l: 'line', r: 'rect' };
       if (tools[key]) setTool(tools[key]);
       if (key === 'm') { mirrorInput.checked = !mirrorInput.checked; render(); }
       if (key === 'g') { gridInput.checked = !gridInput.checked; render(); }
