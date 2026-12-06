@@ -36,6 +36,11 @@
       tab-size: 4;
     }
     .inputs textarea:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .inputs textarea.is-dragging { border-style: dashed; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+    .input-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 6px; }
+    .input-head .label { margin-bottom: 0; }
+    .input-head .file { min-width: 0; color: var(--muted); font-family: var(--font-mono); font-size: 0.8rem; overflow-wrap: anywhere; }
+    .input-head .open { margin-left: auto; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 0.86rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
     .compare .toolbar { margin: 14px 0 0; gap: 10px 14px; }
     .toolbar__group { display: flex; gap: 10px; }   /* Swap and Clear wrap together on phones */
 
@@ -110,21 +115,30 @@
   <main class="page">
     <div class="page-head">
       <h1>Diff Checker</h1>
-      <p>Paste two versions of some text or code to see exactly what changed, line by line and word by word, then copy the changes as a patch. Everything runs in your browser. Nothing you paste is sent anywhere or saved.</p>
+      <p>Paste or open two versions of some text or code to see exactly what changed, line by line and word by word, then copy the changes as a patch. Everything runs in your browser. Nothing you paste is sent anywhere or saved.</p>
     </div>
 
     <div class="stack">
       <section class="panel compare" aria-label="Texts to compare">
         <div class="inputs">
           <div>
-            <label class="label" for="original">Original</label>
+            <div class="input-head">
+              <label class="label" for="original">Original</label>
+              <span class="file" id="original-file"></span>
+              <button class="open" type="button" data-open="original" aria-label="Open a file as the original">Open file</button>
+            </div>
             <textarea id="original" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
           </div>
           <div>
-            <label class="label" for="changed">Changed</label>
+            <div class="input-head">
+              <label class="label" for="changed">Changed</label>
+              <span class="file" id="changed-file"></span>
+              <button class="open" type="button" data-open="changed" aria-label="Open a file as the changed version">Open file</button>
+            </div>
             <textarea id="changed" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
           </div>
         </div>
+        <input id="file" type="file" hidden />
         <div class="toolbar">
           <div class="segmented" role="group" aria-label="View">
             <button type="button" data-view="split" aria-pressed="true">Side by side</button>
@@ -514,7 +528,7 @@
       });
       hunks.push([start, end]);
 
-      const lines = ['--- original', '+++ changed'];
+      const lines = [`--- ${files.original || 'original'}`, `+++ ${files.changed || 'changed'}`];
       hunks.forEach(([s, e]) => {
         const slice = ops.slice(s, e);
         const oldLen = slice.filter((op) => op.type !== 'add').length;
@@ -550,6 +564,59 @@
       });
     }
 
+    // ---------- Files ----------
+    // Names of opened files, used in the patch headers
+    const files = { original: '', changed: '' };
+    const MAX_FILE = 5 * 1024 * 1024;
+    const boxes = { original, changed };
+    let pickFor = 'original';
+    function showFiles() {
+      Object.keys(files).forEach((side) => { $(`${side}-file`).textContent = files[side]; });
+    }
+    async function openFile(side, file) {
+      if (!file) return null;
+      if (file.size > MAX_FILE) return `${file.name} is too large. Files up to 5 MB can be compared here.`;
+      let text;
+      try { text = await file.text(); } catch { return `Couldn’t read ${file.name}.`; }
+      if (text.includes('\u0000')) return `${file.name} doesn’t look like a text file.`;
+      boxes[side].value = text.replace(/^\uFEFF/, '');
+      files[side] = file.name;
+      return '';
+    }
+    async function openFiles(list, side) {
+      // Two files dropped together fill both sides
+      const pairs = list.length >= 2 ? [['original', list[0]], ['changed', list[1]]] : [[side, list[0]]];
+      const problems = [];
+      for (const [s, f] of pairs) {
+        const problem = await openFile(s, f);
+        if (problem) problems.push(problem);
+      }
+      showFiles();
+      compare();
+      const opened = pairs.filter(([s, f]) => files[s] === f.name).map(([s, f]) => `${f.name} as the ${s === 'original' ? 'original' : 'changed version'}`);
+      $('note').textContent = [opened.length ? `Opened ${opened.join(' and ')}.` : '', ...problems].filter(Boolean).join(' ');
+    }
+    document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => { pickFor = b.dataset.open; $('file').click(); }));
+    $('file').addEventListener('change', () => {
+      const file = $('file').files[0];
+      $('file').value = '';
+      if (file) openFiles([file], pickFor);
+    });
+    Object.entries(boxes).forEach(([side, box]) => {
+      box.addEventListener('dragover', (e) => {
+        if (![...e.dataTransfer.types].includes('Files')) return;
+        e.preventDefault();
+        box.classList.add('is-dragging');
+      });
+      box.addEventListener('dragleave', () => box.classList.remove('is-dragging'));
+      box.addEventListener('drop', (e) => {
+        box.classList.remove('is-dragging');
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        openFiles([...e.dataTransfer.files], side);
+      });
+    });
+
     let timer = 0;
     [original, changed].forEach((el) => el.addEventListener('input', () => {
       clearTimeout(timer);
@@ -563,11 +630,16 @@
     }));
     $('swap').addEventListener('click', () => {
       [original.value, changed.value] = [changed.value, original.value];
+      [files.original, files.changed] = [files.changed, files.original];
+      showFiles();
       compare();
     });
     $('clear').addEventListener('click', () => {
       original.value = '';
       changed.value = '';
+      files.original = '';
+      files.changed = '';
+      showFiles();
       compare();
       original.focus();
     });

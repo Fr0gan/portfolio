@@ -53,6 +53,8 @@
     .status[data-state="invalid"] { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
     .status[data-state="invalid"] .status__badge { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
     .status[data-state="empty"] .status__badge { background: var(--surface); color: var(--muted); }
+    .status[data-state="warn"] { border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); }
+    .status[data-state="warn"] .status__badge { background: color-mix(in srgb, var(--warning) 15%, transparent); color: color-mix(in srgb, var(--warning) 80%, var(--text)); }
     .status__text { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
 
     .excerpt {
@@ -258,6 +260,63 @@
       return text.charAt(0).toUpperCase() + text.slice(1);
     }
 
+    const lineOf = (text, index) => text.slice(0, index).split('\n').length;
+
+    // JSON.parse quietly keeps only the last of two equal keys, so look for repeats separately.
+    // Only called on text that already parsed, so it can skip validation.
+    function duplicateKeys(text) {
+      const found = [];
+      let i = 0;
+      const space = () => { while (i < text.length && ' \t\n\r'.includes(text[i])) i += 1; };
+      const string = () => {
+        const start = i;
+        i += 1;
+        while (text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
+        i += 1;
+        return JSON.parse(text.slice(start, i));
+      };
+      const value = (path) => {
+        space();
+        const c = text[i];
+        if (c === '{') {
+          i += 1;
+          const seen = new Set();
+          space();
+          if (text[i] === '}') { i += 1; return; }
+          for (;;) {
+            space();
+            const at = i;
+            const key = string();
+            if (seen.has(key)) found.push({ key, index: at, path });
+            seen.add(key);
+            space();
+            i += 1; // the colon
+            value(path ? `${path}.${key}` : key);
+            space();
+            if (text[i] === ',') { i += 1; continue; }
+            i += 1;
+            return;
+          }
+        }
+        if (c === '[') {
+          i += 1;
+          space();
+          if (text[i] === ']') { i += 1; return; }
+          for (let n = 0; ; n += 1) {
+            value(`${path}[${n}]`);
+            space();
+            if (text[i] === ',') { i += 1; continue; }
+            i += 1;
+            return;
+          }
+        }
+        if (c === '"') { string(); return; }
+        while (i < text.length && !',]} \t\n\r'.includes(text[i])) i += 1;
+      };
+      try { value(''); } catch { return []; }
+      return found;
+    }
+
     function setStatus(state, badge, text) {
       statusEl.dataset.state = state;
       $('status-badge').textContent = badge;
@@ -275,7 +334,15 @@
       }
       try {
         const value = JSON.parse(text);
-        setStatus('valid', 'Valid', `${describe(value)} · ${size(bytes(text))}`);
+        const repeats = duplicateKeys(text);
+        if (repeats.length) {
+          const where = (r) => `"${r.key}" (line ${lineOf(text, r.index)}${r.path ? `, in ${r.path}` : ''})`;
+          const list = repeats.slice(0, 3).map(where).join('; ') + (repeats.length > 3 ? `; and ${repeats.length - 3} more` : '');
+          const lead = repeats.length === 1 ? `Valid, but a key is repeated in one object: ${list}.` : `Valid, but ${repeats.length} keys are repeated within their objects: ${list}.`;
+          setStatus('warn', 'Warning', `${lead} JSON.parse keeps only the last value, so Format and Minify drop the earlier ones. ${describe(value)} · ${size(bytes(text))}`);
+        } else {
+          setStatus('valid', 'Valid', `${describe(value)} · ${size(bytes(text))}`);
+        }
         return value;
       } catch (error) {
         const where = locate(error, text);
