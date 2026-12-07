@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Use the light/dark choice saved on the homepage -->
+  <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+  <title>Checksum Checker | Logan Loftus</title>
+  <meta name="description" content="Get the MD5, SHA-1, SHA-256, SHA-384 and SHA-512 checksums of a file or text, and check a download against the checksum its site publishes. Files never leave your browser." />
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../projects/projects.css" />
+  <style>
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .panel__title { font-family: var(--font-head); font-size: 1.1rem; }
+    .panel__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+    .muted { color: var(--muted); font-size: 0.88rem; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+    .drop {
+      display: grid;
+      justify-items: center;
+      gap: 10px;
+      padding: 28px 16px;
+      border: 2px dashed var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface-2);
+      text-align: center;
+      transition: border-color 0.15s, background-color 0.15s;
+    }
+    .drop.is-dragging { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+    .drop p { color: var(--muted); }
+    .file-info { display: grid; gap: 6px; }
+    .file-info__name { font-family: var(--font-mono); font-size: 0.92rem; overflow-wrap: anywhere; }
+    .progress { width: 100%; height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+    .progress__bar { width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.15s linear; }
+
+    textarea {
+      width: 100%;
+      min-height: 9rem;
+      padding: 12px 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.92rem;
+      line-height: 1.55;
+      resize: vertical;
+    }
+    textarea:focus, .expected:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .check { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.92rem; }
+
+    .expected {
+      width: 100%;
+      min-height: 2.75rem;
+      padding: 9px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+    }
+    .verdict { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; }
+    .verdict__badge { padding: 2px 10px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-family: var(--font-mono); font-size: 0.78rem; font-weight: 500; }
+    .verdict__text { flex: 1 1 18rem; min-width: 0; color: var(--muted); font-size: 0.92rem; }
+    .verdict[data-state="match"] { border-color: color-mix(in srgb, var(--success) 45%, var(--border)); }
+    .verdict[data-state="match"] .verdict__badge { background: color-mix(in srgb, var(--success) 12%, transparent); color: color-mix(in srgb, var(--success) 75%, var(--text)); }
+    .verdict[data-state="mismatch"] { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+    .verdict[data-state="mismatch"] .verdict__badge { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+    .verdict[data-state="unknown"] .verdict__badge { background: color-mix(in srgb, var(--warning) 15%, transparent); color: color-mix(in srgb, var(--warning) 80%, var(--text)); }
+
+    .hashes { display: grid; list-style: none; }
+    .hash {
+      display: grid;
+      grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 6px 14px;
+      padding: 12px 0;
+      border-top: 1px solid var(--border);
+    }
+    .hash:first-child { border-top: 0; padding-top: 2px; }
+    .hash__name { font-weight: 600; font-size: 0.95rem; }
+    .hash__tag { display: block; color: var(--muted); font-size: 0.76rem; font-weight: 400; }
+    .hash__value { min-width: 0; color: var(--text); font-family: var(--font-mono); font-size: 0.86rem; line-height: 1.5; overflow-wrap: anywhere; }
+    .hash__value.is-empty { color: var(--muted); }
+    .hash.is-match { margin: 0 -10px; padding-left: 10px; padding-right: 10px; border-radius: 8px; background: color-mix(in srgb, var(--success) 10%, transparent); }
+    .hash.is-match + .hash { border-top-color: transparent; }
+    .hash .btn { padding: 6px 12px; font-size: 0.86rem; }
+    .note { min-height: 1.4em; color: var(--muted); font-size: 0.88rem; }
+
+    @media (max-width: 560px) {
+      .hash { grid-template-columns: minmax(0, 1fr) auto; }
+      .hash__value { grid-column: 1 / -1; grid-row: 2; }
+      .hash__tag { display: inline; margin-left: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="../../index.html">← Back to portfolio</a>
+    <span class="topbar__title">Lab · Checksum Checker</span>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>Checksum Checker</h1>
+      <p>Check that a download arrived complete and unchanged. Choose a file or type some text to get its checksums, then paste the checksum from the download page to compare them. Files are read and hashed in your browser and never uploaded.</p>
+    </div>
+
+    <div class="stack">
+      <section class="panel" aria-labelledby="source-title">
+        <div class="panel__head">
+          <h2 class="panel__title" id="source-title">What to check</h2>
+          <div class="segmented" role="group" aria-label="Source">
+            <button type="button" data-mode="file" aria-pressed="true">File</button>
+            <button type="button" data-mode="text" aria-pressed="false">Text</button>
+          </div>
+        </div>
+
+        <div id="file-panel">
+          <div class="drop" id="drop">
+            <p>Drop a file here, or</p>
+            <button class="btn btn--primary" id="choose" type="button">Choose file</button>
+            <input id="file" type="file" hidden />
+          </div>
+        </div>
+        <div class="file-info" id="file-info" hidden>
+          <p class="file-info__name" id="file-name"></p>
+          <div class="progress" id="progress" role="progressbar" aria-label="Hashing progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div class="progress__bar" id="progress-bar"></div></div>
+          <p class="muted" id="file-status" role="status"></p>
+        </div>
+
+        <div id="text-panel" hidden>
+          <label class="visually-hidden" for="text">Text to hash</label>
+          <textarea id="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Type or paste text"></textarea>
+          <p class="muted" style="margin-top:8px">Hashed as UTF-8, with line breaks as a single line feed.</p>
+          <label class="check" style="margin-top:8px"><input type="checkbox" id="newline" /> Add a final line break, as <code>echo</code> does</label>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="compare-title">
+        <h2 class="panel__title" id="compare-title"><label for="expected">Expected checksum</label></h2>
+        <input class="expected" id="expected" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Paste the checksum from the download page" aria-describedby="verdict-text" />
+        <div class="verdict" id="verdict" data-state="idle" role="status">
+          <span class="verdict__badge" id="verdict-badge">Waiting</span>
+          <span class="verdict__text" id="verdict-text">Paste a checksum to compare. Hex, Base64, SRI and lines from a SHA256SUMS file all work.</span>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="hashes-title">
+        <div class="panel__head">
+          <h2 class="panel__title" id="hashes-title">Checksums</h2>
+          <div class="segmented" role="group" aria-label="Format">
+            <button type="button" data-format="hex" aria-pressed="true">Hex</button>
+            <button type="button" data-format="base64" aria-pressed="false">Base64</button>
+            <button type="button" data-format="sri" aria-pressed="false">SRI</button>
+          </div>
+        </div>
+        <ul class="hashes" id="hashes"></ul>
+        <p class="note" id="note" role="status"></p>
+        <p class="muted" id="format-help">MD5 and SHA-1 still catch a damaged download, but they can be forged on purpose, so use SHA-256 or longer to check that a file hasn't been tampered with.</p>
+      </section>
+    </div>
+
+    <p class="footnote">A Lab experiment. SHA-1 and the SHA-2 family come from the browser's Web Crypto API. MD5, which Web Crypto leaves out, is written here in plain JavaScript (RFC 1321) and runs as the file is read, in 8 MB chunks. SRI is the <code>integrity</code> format for script and link tags. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/checksum" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+  </main>
+
+  <script>
+  (() => {
+    const $ = (id) => document.getElementById(id);
+    const STORE = 'checksum-settings';
+    const CHUNK = 8 * 1024 * 1024;
+
+    // ---------- MD5 (RFC 1321) ----------
+    const K = new Int32Array([
+      0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
+      0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
+      0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+      0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
+      0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
+      0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+      0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
+      0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
+    ]);
+    const S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+
+    class MD5 {
+      constructor() {
+        this.h = new Int32Array([0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476]);
+        this.buf = new Uint8Array(64);
+        this.used = 0;
+        this.length = 0;
+        this.w = new Int32Array(16);
+      }
+      block(bytes, at) {
+        const w = this.w;
+        for (let j = 0; j < 16; j += 1) {
+          const o = at + j * 4;
+          w[j] = bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16) | (bytes[o + 3] << 24);
+        }
+        let [a, b, c, d] = this.h;
+        for (let i = 0; i < 64; i += 1) {
+          let f;
+          let g;
+          if (i < 16) { f = (b & c) | (~b & d); g = i; }
+          else if (i < 32) { f = (d & b) | (~d & c); g = (5 * i + 1) & 15; }
+          else if (i < 48) { f = b ^ c ^ d; g = (3 * i + 5) & 15; }
+          else { f = c ^ (b | ~d); g = (7 * i) & 15; }
+          const s = S[(i >> 4) * 4 + (i & 3)];
+          const x = (a + f + K[i] + w[g]) | 0;
+          a = d;
+          d = c;
+          c = b;
+          b = (b + ((x << s) | (x >>> (32 - s)))) | 0;
+        }
+        this.h[0] += a;
+        this.h[1] += b;
+        this.h[2] += c;
+        this.h[3] += d;
+      }
+      update(bytes) {
+        let i = 0;
+        this.length += bytes.length;
+        if (this.used) {
+          const take = Math.min(64 - this.used, bytes.length);
+          this.buf.set(bytes.subarray(0, take), this.used);
+          this.used += take;
+          i = take;
+          if (this.used < 64) return;
+          this.block(this.buf, 0);
+          this.used = 0;
+        }
+        for (; i + 64 <= bytes.length; i += 64) this.block(bytes, i);
+        if (i < bytes.length) {
+          this.buf.set(bytes.subarray(i), 0);
+          this.used = bytes.length - i;
+        }
+      }
+      digest() {
+        const bits = this.length * 8;
+        const pad = new Uint8Array((this.used < 56 ? 56 : 120) - this.used + 8);
+        pad[0] = 0x80;
+        const view = new DataView(pad.buffer);
+        view.setUint32(pad.length - 8, bits % 2 ** 32, true);
+        view.setUint32(pad.length - 4, Math.floor(bits / 2 ** 32), true);
+        this.update(pad);
+        const out = new Uint8Array(16);
+        const outView = new DataView(out.buffer);
+        this.h.forEach((v, n) => outView.setInt32(n * 4, v, true));
+        return out;
+      }
+    }
+
+    // ---------- Helpers ----------
+    const ALGOS = [
+      { id: 'SHA-256', sri: 'sha256', size: 32, tag: 'Most common' },
+      { id: 'SHA-384', sri: 'sha384', size: 48, tag: '' },
+      { id: 'SHA-512', sri: 'sha512', size: 64, tag: '' },
+      { id: 'SHA-1', sri: '', size: 20, tag: 'Legacy' },
+      { id: 'MD5', sri: '', size: 16, tag: 'Legacy' },
+    ];
+    const toHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    const toBase64 = (bytes) => btoa(String.fromCharCode(...bytes));
+    function fromBase64(text) {
+      try { return toHex(Uint8Array.from(atob(text), (c) => c.charCodeAt(0))); } catch { return ''; }
+    }
+    function size(n) {
+      if (n < 1024) return `${n} ${n === 1 ? 'byte' : 'bytes'}`;
+      const units = ['KB', 'MB', 'GB', 'TB'];
+      let v = n / 1024;
+      let u = 0;
+      while (v >= 1024 && u < units.length - 1) { v /= 1024; u += 1; }
+      return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[u]}`;
+    }
+    const algoBySize = (bytes) => ALGOS.find((a) => a.size === bytes);
+
+    // ---------- State ----------
+    let mode = 'file';
+    let format = 'hex';
+    let digests = null; // { 'SHA-256': Uint8Array, ... } for the current input
+    let source = null; // { kind: 'file', name } or { kind: 'text' }
+    let job = 0;
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
+      if (['file', 'text'].includes(saved.mode)) mode = saved.mode;
+      if (['hex', 'base64', 'sri'].includes(saved.format)) format = saved.format;
+      $('newline').checked = saved.newline === true;
+    } catch { /* settings are optional */ }
+    function save() {
+      try { localStorage.setItem(STORE, JSON.stringify({ mode, format, newline: $('newline').checked })); } catch { /* ignore */ }
+    }
+
+    async function hashBytes(bytes) {
+      const md5 = new MD5();
+      md5.update(bytes);
+      const out = { MD5: md5.digest() };
+      const shas = await Promise.all(ALGOS.filter((a) => a.id !== 'MD5').map(async (a) => [a.id, new Uint8Array(await crypto.subtle.digest(a.id, bytes))]));
+      shas.forEach(([id, d]) => { out[id] = d; });
+      return out;
+    }
+
+    // ---------- Rendering ----------
+    const list = $('hashes');
+    function renderHashes() {
+      const matched = verdictMatch();
+      list.textContent = '';
+      ALGOS.forEach((a) => {
+        if (format === 'sri' && !a.sri) return;
+        const li = document.createElement('li');
+        li.className = 'hash';
+        li.dataset.algo = a.id;
+        if (matched === a.id) li.classList.add('is-match');
+        const name = document.createElement('span');
+        name.className = 'hash__name';
+        name.textContent = a.id;
+        if (a.tag) {
+          const tag = document.createElement('span');
+          tag.className = 'hash__tag';
+          tag.textContent = a.tag;
+          name.append(tag);
+        }
+        const value = document.createElement('code');
+        value.className = 'hash__value';
+        const d = digests && digests[a.id];
+        if (d) {
+          value.textContent = format === 'hex' ? toHex(d) : format === 'base64' ? toBase64(d) : `${a.sri}-${toBase64(d)}`;
+        } else {
+          value.textContent = '—';
+          value.classList.add('is-empty');
+        }
+        const copy = document.createElement('button');
+        copy.className = 'btn';
+        copy.type = 'button';
+        copy.textContent = 'Copy';
+        copy.disabled = !d;
+        copy.setAttribute('aria-label', `Copy the ${a.id} checksum`);
+        copy.addEventListener('click', () => copyText(value.textContent, `Copied the ${a.id} checksum.`));
+        li.append(name, value, copy);
+        list.append(li);
+      });
+      $('format-help').textContent = format === 'sri'
+        ? 'Paste an SRI value into the integrity attribute of a script or link tag. Browsers only accept SHA-256, SHA-384 and SHA-512 here, and SHA-384 is the usual choice.'
+        : 'MD5 and SHA-1 still catch a damaged download, but they can be forged on purpose, so use SHA-256 or longer to check that a file hasn’t been tampered with.';
+    }
+
+    async function copyText(text, message) {
+      try {
+        await navigator.clipboard.writeText(text);
+        $('note').textContent = message;
+      } catch {
+        $('note').textContent = 'Couldn’t copy. Select the checksum and copy it instead.';
+      }
+    }
+
+    // ---------- Comparing ----------
+    // Pull every value that could be a checksum out of what was pasted
+    function candidates(text) {
+      const found = [];
+      const add = (hex, how) => {
+        const a = algoBySize(hex.length / 2);
+        if (a) found.push({ hex: hex.toLowerCase(), algo: a.id, how });
+      };
+      const cleaned = text.replace(/\b[0-9a-f]{2}(?::[0-9a-f]{2}){15,}\b/gi, (m) => m.replace(/:/g, ''));
+      for (const m of cleaned.matchAll(/\b(sha256|sha384|sha512)-([A-Za-z0-9+/]+={0,2})/gi)) {
+        const hex = fromBase64(m[2]);
+        const a = algoBySize(hex.length / 2);
+        if (a && a.sri === m[1].toLowerCase()) add(hex, 'sri');
+      }
+      const withoutSri = cleaned.replace(/\b(sha256|sha384|sha512)-[A-Za-z0-9+/]+={0,2}/gi, ' ');
+      for (const m of withoutSri.matchAll(/(?<![0-9a-z])[0-9a-f]+(?![0-9a-z])/gi)) add(m[0], 'hex');
+      if (!found.length) {
+        for (const m of withoutSri.matchAll(/(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{20,}={0,2}(?![A-Za-z0-9+/=])/g)) {
+          const hex = fromBase64(m[0]);
+          // Padded or unpadded lengths of 16, 20, 32, 48 and 64 bytes
+          if (hex && [22, 24, 27, 28, 43, 44, 64, 86, 88].includes(m[0].length)) add(hex, 'base64');
+        }
+      }
+      if (!found.length) {
+        // Some sites group the digits with spaces
+        const squashed = text.replace(/\s+/g, '');
+        if (/^[0-9a-f]+$/i.test(squashed)) add(squashed, 'hex');
+      }
+      return found;
+    }
+
+    function verdictMatch() {
+      if (!digests) return '';
+      const found = candidates($('expected').value);
+      const hit = found.find((c) => digests[c.algo] && toHex(digests[c.algo]) === c.hex);
+      return hit ? hit.algo : '';
+    }
+
+    function setVerdict(state, badge, text) {
+      $('verdict').dataset.state = state;
+      $('verdict-badge').textContent = badge;
+      $('verdict-text').textContent = text;
+      $('expected').setAttribute('aria-invalid', String(state === 'mismatch'));
+    }
+
+    function compare() {
+      const text = $('expected').value.trim();
+      const what = source && source.kind === 'file' ? 'this file' : 'this text';
+      if (!text) {
+        setVerdict('idle', 'Waiting', 'Paste a checksum to compare. Hex, Base64, SRI and lines from a SHA256SUMS file all work.');
+      } else {
+        const found = candidates(text);
+        if (!found.length) {
+          setVerdict('unknown', 'Not a checksum', 'That doesn’t look like a checksum. Expected a hex or Base64 MD5, SHA-1, SHA-256, SHA-384 or SHA-512 value.');
+        } else if (!digests) {
+          const algo = found[0].algo;
+          setVerdict('idle', 'Ready', `Recognized as ${algo}. ${mode === 'file' ? 'Choose a file' : 'Enter some text'} to compare it.`);
+        } else {
+          const hit = found.find((c) => toHex(digests[c.algo]) === c.hex);
+          if (hit) {
+            const line = found.length > 1 ? ' It’s one of the checksums you pasted.' : '';
+            setVerdict('match', 'Match', `The ${hit.algo} checksum of ${what} is identical to the one you pasted.${line}`);
+          } else if (found.length === 1) {
+            const algo = found[0].algo;
+            setVerdict('mismatch', 'No match', `The pasted ${algo} checksum is different from the one for ${what}. ${source && source.kind === 'file' ? 'The download may be incomplete, damaged or a different version.' : 'Check for extra spaces or line breaks, or try the final line break option.'}`);
+          } else {
+            setVerdict('mismatch', 'No match', `None of the ${found.length} checksums you pasted match ${what}.`);
+          }
+        }
+      }
+      renderHashes();
+    }
+
+    // ---------- Files ----------
+    function showProgress(fraction) {
+      const pct = Math.round(fraction * 100);
+      $('progress-bar').style.width = `${pct}%`;
+      $('progress').setAttribute('aria-valuenow', String(pct));
+    }
+
+    async function hashFile(file) {
+      const mine = ++job;
+      digests = null;
+      source = { kind: 'file', name: file.name };
+      $('file-info').hidden = false;
+      $('file-name').textContent = `${file.name} · ${size(file.size)}`;
+      $('progress').hidden = false;
+      showProgress(0);
+      $('file-status').textContent = 'Reading…';
+      $('note').textContent = '';
+      compare();
+      const started = performance.now();
+      let all;
+      try {
+        all = new Uint8Array(file.size);
+      } catch {
+        $('progress').hidden = true;
+        $('file-status').textContent = 'This file is too large to hash in this browser’s memory.';
+        return;
+      }
+      const md5 = new MD5();
+      try {
+        for (let at = 0; at < file.size; at += CHUNK) {
+          const part = new Uint8Array(await file.slice(at, at + CHUNK).arrayBuffer());
+          if (mine !== job) return;
+          all.set(part, at);
+          md5.update(part);
+          showProgress((at + part.length) / file.size * 0.9);
+          $('file-status').textContent = `Reading… ${Math.round((at + part.length) / file.size * 100)}%`;
+        }
+        const out = { MD5: md5.digest() };
+        $('file-status').textContent = 'Hashing…';
+        const shas = await Promise.all(ALGOS.filter((a) => a.id !== 'MD5').map(async (a) => [a.id, new Uint8Array(await crypto.subtle.digest(a.id, all))]));
+        if (mine !== job) return;
+        shas.forEach(([id, d]) => { out[id] = d; });
+        digests = out;
+        showProgress(1);
+        $('progress').hidden = true;
+        const seconds = (performance.now() - started) / 1000;
+        $('file-status').textContent = `Hashed in ${seconds < 1 ? 'under a second' : `${seconds.toFixed(1)} seconds`}.`;
+      } catch {
+        if (mine !== job) return;
+        $('progress').hidden = true;
+        $('file-status').textContent = `Couldn’t read ${file.name}. If it’s very large, the browser may have run out of memory.`;
+      }
+      compare();
+    }
+
+    $('choose').addEventListener('click', () => $('file').click());
+    $('file').addEventListener('change', () => {
+      const file = $('file').files[0];
+      $('file').value = '';
+      if (file) hashFile(file);
+    });
+    const drop = $('drop');
+    drop.addEventListener('dragover', (e) => {
+      if (![...e.dataTransfer.types].includes('Files')) return;
+      e.preventDefault();
+      drop.classList.add('is-dragging');
+    });
+    drop.addEventListener('dragleave', (e) => { if (!drop.contains(e.relatedTarget)) drop.classList.remove('is-dragging'); });
+    drop.addEventListener('drop', (e) => {
+      drop.classList.remove('is-dragging');
+      if (!e.dataTransfer.files.length) return;
+      e.preventDefault();
+      hashFile(e.dataTransfer.files[0]);
+    });
+
+    // ---------- Text ----------
+    let textTimer = 0;
+    async function hashText() {
+      const mine = ++job;
+      const value = $('text').value + ($('newline').checked ? '\n' : '');
+      source = { kind: 'text' };
+      if (!$('text').value && !$('newline').checked) {
+        digests = null;
+        compare();
+        return;
+      }
+      const out = await hashBytes(new TextEncoder().encode(value));
+      if (mine !== job) return;
+      digests = out;
+      compare();
+    }
+    $('text').addEventListener('input', () => {
+      clearTimeout(textTimer);
+      textTimer = setTimeout(hashText, 120);
+    });
+    $('newline').addEventListener('change', () => { save(); hashText(); });
+
+    // ---------- Mode and format ----------
+    let lastFile = null;
+    function setMode(next) {
+      mode = next;
+      document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+      $('file-panel').hidden = mode !== 'file';
+      $('text-panel').hidden = mode !== 'text';
+      save();
+    }
+    document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.mode === mode) return;
+      // Keep each side's result so switching back doesn't lose it
+      if (mode === 'file') lastFile = { digests, source, info: !$('file-info').hidden, name: $('file-name').textContent, status: $('file-status').textContent };
+      job += 1;
+      setMode(b.dataset.mode);
+      if (mode === 'text') {
+        $('file-info').hidden = true;
+        hashText();
+      } else {
+        digests = lastFile ? lastFile.digests : null;
+        source = lastFile ? lastFile.source : null;
+        $('file-info').hidden = !(lastFile && lastFile.info && lastFile.digests);
+        if (lastFile) { $('file-name').textContent = lastFile.name; $('file-status').textContent = lastFile.status; $('progress').hidden = true; }
+        compare();
+      }
+    }));
+    document.querySelectorAll('[data-format]').forEach((b) => b.addEventListener('click', () => {
+      format = b.dataset.format;
+      document.querySelectorAll('[data-format]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      $('note').textContent = '';
+      save();
+      renderHashes();
+    }));
+    document.querySelectorAll('[data-format]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.format === format)));
+
+    $('expected').addEventListener('input', compare);
+
+    setMode(mode);
+    if (!(window.crypto && crypto.subtle)) {
+      ['choose', 'text', 'newline', 'expected'].forEach((id) => { $(id).disabled = true; });
+      renderHashes();
+      setVerdict('unknown', 'Unavailable', 'This browser doesn’t offer the Web Crypto API on this page, so checksums can’t be worked out here.');
+      return;
+    }
+    if (mode === 'text') hashText();
+    else compare();
+  })();
+  </script>
+</body>
+</html>
