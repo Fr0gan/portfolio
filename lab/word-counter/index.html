@@ -6,7 +6,7 @@
   <!-- Use the light/dark choice saved on the homepage -->
   <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
   <title>Word Counter | Logan Loftus</title>
-  <meta name="description" content="Count words, characters, sentences and paragraphs, with reading time, a word goal and your most-used words." />
+  <meta name="description" content="Count words, characters, sentences and paragraphs, with reading time, a word or character goal or limit, counts for selected text and your most-used words." />
   <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -39,7 +39,9 @@
     }
     .editor textarea:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
     .editor__actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    .editor__note { margin-top: 10px; color: var(--muted); font-size: 0.88rem; }
+    .editor__foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin-top: 10px; }
+    .editor__note { color: var(--muted); font-size: 0.88rem; }
+    .editor__selection { margin-left: auto; color: var(--text); font-family: var(--font-mono); font-size: 0.85rem; }
 
     .details { display: grid; gap: 0; }
     .details div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
@@ -48,9 +50,14 @@
     .details dd { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
     .goal { display: grid; gap: 10px; }
-    .goal label { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); font-weight: 500; }
+    .goal__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+    .goal__head .segmented button { padding: 5px 11px; font-size: 0.86rem; }
+    .goal__row { display: flex; align-items: center; gap: 8px; }
+    .goal__row label { margin-right: auto; color: var(--muted); font-weight: 500; }
+    .goal__row .select { min-height: 2.2rem; padding: 5px 8px; }
     .goal input {
-      width: 7em;
+      width: 6.5em;
+      min-height: 2.2rem;
       padding: 6px 8px;
       border: 1px solid var(--border-strong);
       border-radius: 8px;
@@ -64,6 +71,9 @@
     .goal.is-done .bar__fill { background: var(--success); }
     .goal__text { color: var(--muted); font-size: 0.9rem; }
     .goal.is-done .goal__text { color: var(--success); }
+    .goal.is-over .bar__fill { background: var(--danger); }
+    .goal.is-over .goal__text { color: var(--danger); }
+    .goal__hint { color: var(--muted); font-size: 0.84rem; }
 
     .top-words { display: grid; gap: 6px; list-style: none; }
     .top-words li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; font-size: 0.95rem; }
@@ -90,7 +100,7 @@
   <main class="page">
     <div class="page-head">
       <h1>Word Counter</h1>
-      <p>Paste or type your writing to see word and character counts, reading time, and which words you lean on most. Set a word goal for essays and assignments. Your text is saved in this browser only.</p>
+      <p>Paste or type your writing to see word and character counts, reading time, and which words you lean on most. Set a word or character goal, or a limit to stay under, for essays, applications and posts, and select part of your text to count just that part. Your text is saved in this browser only.</p>
     </div>
 
     <div class="hud">
@@ -111,7 +121,10 @@
         </div>
         <label class="visually-hidden" for="text" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Text to count</label>
         <textarea id="text" spellcheck="true"></textarea>
-        <p class="editor__note" id="note" role="status"></p>
+        <div class="editor__foot">
+          <p class="editor__note" id="note" role="status"></p>
+          <p class="editor__selection" id="selection"></p>
+        </div>
       </section>
 
       <div class="col">
@@ -130,10 +143,24 @@
         </section>
 
         <section class="panel goal" id="goal" aria-labelledby="goal-title">
-          <h2 class="panel__title" id="goal-title">Word goal</h2>
-          <label>Target words <input id="goal-input" type="number" min="0" step="50" inputmode="numeric" placeholder="None" /></label>
+          <div class="goal__head">
+            <h2 class="panel__title" id="goal-title">Goal</h2>
+            <div class="segmented" role="group" aria-label="Goal type">
+              <button type="button" data-kind="min" aria-pressed="true">At least</button>
+              <button type="button" data-kind="max" aria-pressed="false">At most</button>
+            </div>
+          </div>
+          <div class="goal__row">
+            <label for="goal-input">Target</label>
+            <input id="goal-input" type="number" min="0" step="50" inputmode="numeric" placeholder="None" />
+            <select class="select" id="goal-unit" aria-label="Count">
+              <option value="words">words</option>
+              <option value="chars">characters</option>
+            </select>
+          </div>
           <div class="bar" aria-hidden="true"><div class="bar__fill" id="goal-fill"></div></div>
           <p class="goal__text" id="goal-text">Set a target to track your progress.</p>
+          <p class="goal__hint" id="goal-hint" hidden>Every character counts, including spaces and line breaks, as on most application forms.</p>
         </section>
 
         <section class="panel" aria-labelledby="top-title">
@@ -151,6 +178,7 @@
   (() => {
     const DRAFT_KEY = 'word-counter-draft';
     const GOAL_KEY = 'word-counter-goal';
+    const GOAL_OPTIONS_KEY = 'word-counter-goal-options';
     const READ_WPM = 238;
     const SPEAK_WPM = 150;
     const LONG_SENTENCE = 30;
@@ -209,6 +237,8 @@ Start your hike early. Afternoon storms are common in the mountains, and turning
     const $ = (id) => document.getElementById(id);
     const input = $('text');
     const goalInput = $('goal-input');
+    const goalUnit = $('goal-unit');
+    let goalKind = 'min';
     const number = new Intl.NumberFormat('en-US');
     const oneDecimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 
@@ -219,7 +249,8 @@ Start your hike early. Afternoon storms are common in the mountains, and turning
       const count = list.length;
 
       $('s-words').textContent = number.format(count);
-      $('s-chars').textContent = number.format([...text].length);
+      const charCount = [...text].length;
+      $('s-chars').textContent = number.format(charCount);
       $('s-read').textContent = duration(count, READ_WPM);
       $('s-speak').textContent = duration(count, SPEAK_WPM);
 
@@ -250,21 +281,34 @@ Start your hike early. Afternoon storms are common in the mountains, and turning
       tip.hidden = longest <= LONG_SENTENCE;
       tip.textContent = `Your longest sentence has ${longest} words. Sentences over ${LONG_SENTENCE} words are harder to follow, so consider splitting it.`;
 
-      // Goal
+      // Goal: reach at least the target, or stay at or under it
       const goal = Math.max(0, Math.round(Number(goalInput.value) || 0));
       const goalEl = $('goal');
       const fill = $('goal-fill');
+      const chars = goalUnit.value === 'chars';
+      const current = chars ? charCount : count;
+      const unit = (n) => `${number.format(n)} ${chars ? (n === 1 ? 'character' : 'characters') : (n === 1 ? 'word' : 'words')}`;
+      $('goal-hint').hidden = !chars;
       if (goal > 0) {
-        const ratio = count / goal;
+        const ratio = current / goal;
         fill.style.width = `${Math.min(100, ratio * 100)}%`;
-        goalEl.classList.toggle('is-done', ratio >= 1);
-        $('goal-text').textContent = ratio >= 1
-          ? `Goal reached: ${number.format(count)} of ${number.format(goal)} words${count > goal ? ` (${number.format(count - goal)} over)` : ''}.`
-          : `${number.format(goal - count)} words to go (${Math.floor(ratio * 100)}%).`;
+        let text;
+        if (goalKind === 'min') {
+          text = ratio >= 1
+            ? `Goal reached: ${number.format(current)} of ${unit(goal)}${current > goal ? ` (${number.format(current - goal)} over)` : ''}.`
+            : `${unit(goal - current)} to go (${Math.floor(ratio * 100)}%).`;
+        } else if (current > goal) {
+          text = `${unit(current - goal)} over the limit of ${number.format(goal)}.`;
+        } else {
+          text = current === goal ? `Right at the limit of ${unit(goal)}.` : `${unit(goal - current)} left (${Math.floor(ratio * 100)}% used).`;
+        }
+        goalEl.classList.toggle('is-done', goalKind === 'min' && ratio >= 1);
+        goalEl.classList.toggle('is-over', goalKind === 'max' && current > goal);
+        $('goal-text').textContent = text;
       } else {
         fill.style.width = '0';
-        goalEl.classList.remove('is-done');
-        $('goal-text').textContent = 'Set a target to track your progress.';
+        goalEl.classList.remove('is-done', 'is-over');
+        $('goal-text').textContent = goalKind === 'min' ? 'Set a target to track your progress.' : 'Set a limit to see how much room is left.';
       }
 
       // Most-used words, ignoring very common words
@@ -307,6 +351,44 @@ Start your hike early. Afternoon storms are common in the mountains, and turning
       store.set(GOAL_KEY, goalInput.value);
       render();
     });
+    function saveGoalOptions() {
+      store.set(GOAL_OPTIONS_KEY, JSON.stringify({ unit: goalUnit.value, kind: goalKind }));
+    }
+    function setKind(kind) {
+      goalKind = kind;
+      document.querySelectorAll('[data-kind]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.kind === kind)));
+    }
+    document.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => {
+      setKind(b.dataset.kind);
+      saveGoalOptions();
+      render();
+    }));
+    goalUnit.addEventListener('change', () => {
+      goalInput.step = goalUnit.value === 'chars' ? '10' : '50';
+      saveGoalOptions();
+      render();
+    });
+
+    // Counts for the selected part of the text
+    let selectionFrame = 0;
+    function showSelection() {
+      cancelAnimationFrame(selectionFrame);
+      selectionFrame = requestAnimationFrame(() => {
+        const out = $('selection');
+        const start = input.selectionStart;
+        const end = input.selectionEnd;
+        if (document.activeElement !== input || start === end) {
+          out.textContent = '';
+          return;
+        }
+        const part = input.value.slice(start, end);
+        const w = words(part).length;
+        const c = [...part].length;
+        out.textContent = `Selected: ${number.format(w)} ${w === 1 ? 'word' : 'words'}, ${number.format(c)} ${c === 1 ? 'character' : 'characters'}`;
+      });
+    }
+    document.addEventListener('selectionchange', showSelection);
+    ['select', 'keyup', 'mouseup', 'focus', 'blur', 'input'].forEach((type) => input.addEventListener(type, showSelection));
 
     $('clear').addEventListener('click', () => {
       input.value = '';
@@ -333,6 +415,12 @@ Start your hike early. Afternoon storms are common in the mountains, and turning
       input.value = draft;
     }
     goalInput.value = store.get(GOAL_KEY) || '';
+    try {
+      const options = JSON.parse(store.get(GOAL_OPTIONS_KEY) || '{}');
+      if (options.unit === 'chars') goalUnit.value = 'chars';
+      if (options.kind === 'max') setKind('max');
+    } catch { /* keep the defaults */ }
+    goalInput.step = goalUnit.value === 'chars' ? '10' : '50';
     render();
   })();
   </script>
