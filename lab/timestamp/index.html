@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Use the light/dark choice saved on the homepage -->
+  <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+  <title>Timestamp Converter | Logan Loftus</title>
+  <meta name="description" content="Convert Unix timestamps in seconds, milliseconds, microseconds or nanoseconds to and from ISO 8601, RFC 2822, HTTP dates and readable dates in any time zone." />
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../projects/projects.css" />
+  <style>
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .panel__title { font-family: var(--font-head); font-size: 1.1rem; }
+    .panel__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+
+    .now { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--muted); font-size: 0.88rem; }
+    .now code { color: var(--text); font-family: var(--font-mono); font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+    .link-btn { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+    .entry {
+      width: 100%;
+      min-height: 3.2rem;
+      padding: 10px 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 1.15rem;
+    }
+    .entry:focus, .select:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .entry[aria-invalid="true"] { border-color: var(--danger); }
+    .controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; }
+    .group { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 0.88rem; font-weight: 500; }
+    .group .select { min-height: 2.5rem; max-width: 100%; }
+    #zone { width: 18rem; }
+    .reading { color: var(--muted); font-size: 0.92rem; }
+    .reading[data-state="error"] { color: var(--danger); }
+    .examples { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--muted); font-size: 0.86rem; }
+    .examples button {
+      padding: 3px 10px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+    .examples button:hover { border-color: var(--border-strong); }
+
+    .rows { display: grid; list-style: none; }
+    .row {
+      display: grid;
+      grid-template-columns: 13rem minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 4px 14px;
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
+    }
+    .row:first-child { border-top: 0; padding-top: 0; }
+    .row__label { color: var(--muted); font-size: 0.9rem; }
+    .row__value { min-width: 0; font-family: var(--font-mono); font-size: 0.92rem; overflow-wrap: anywhere; }
+    .row .btn { padding: 5px 12px; font-size: 0.85rem; }
+    .note { min-height: 1.4em; color: var(--muted); font-size: 0.88rem; }
+
+    @media (max-width: 640px) {
+      .row { grid-template-columns: minmax(0, 1fr) auto; }
+      .row__value { grid-column: 1 / -1; grid-row: 2; }
+      #zone { width: 100%; }
+      .controls .group:last-of-type { flex: 1 1 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="../../index.html">← Back to portfolio</a>
+    <span class="topbar__title">Lab · Timestamp Converter</span>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>Timestamp Converter</h1>
+      <p>Paste a Unix timestamp or a date in almost any format to see it every common way: Unix seconds and milliseconds, ISO 8601, email and HTTP dates, plain English in any time zone, and how long ago it was. The unit of a Unix timestamp is worked out from its size.</p>
+    </div>
+
+    <div class="stack">
+      <section class="panel" aria-labelledby="input-title">
+        <div class="panel__head">
+          <h2 class="panel__title" id="input-title"><label for="entry">Timestamp or date</label></h2>
+          <div class="now">Now <code id="now-value"></code> <button class="link-btn" id="use-now" type="button">Use</button></div>
+        </div>
+        <input class="entry" id="entry" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="reading" />
+        <p class="reading" id="reading" role="status"></p>
+        <div class="controls">
+          <label class="group">Unix unit
+            <select class="select" id="unit">
+              <option value="auto">Work it out</option>
+              <option value="s">Seconds</option>
+              <option value="ms">Milliseconds</option>
+              <option value="us">Microseconds</option>
+              <option value="ns">Nanoseconds</option>
+            </select>
+          </label>
+          <label class="group">Time zone
+            <select class="select" id="zone"></select>
+          </label>
+        </div>
+        <div class="examples" role="group" aria-label="Examples">
+          <span>Try</span>
+          <button type="button" data-example="0">0</button>
+          <button type="button" data-example="1700000000000">1700000000000</button>
+          <button type="button" data-example="2038-01-19T03:14:07Z">2038-01-19T03:14:07Z</button>
+          <button type="button" data-example="Fri, 11 Dec 2026 17:54:00 GMT">Fri, 11 Dec 2026 17:54:00 GMT</button>
+          <button type="button" data-example="2026-11-01 01:30">2026-11-01 01:30</button>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="results-title">
+        <h2 class="panel__title" id="results-title">Every format</h2>
+        <ul class="rows" id="rows"></ul>
+        <p class="note" id="note" role="status"></p>
+      </section>
+    </div>
+
+    <p class="footnote">A Lab experiment. Unix timestamps up to 100 billion are read as seconds, then milliseconds, microseconds and nanoseconds by size, so pick the unit yourself for millisecond times before March 1973. Times are kept to the nanosecond as whole numbers, so nothing is lost to rounding. A date with no offset is read in the chosen time zone; when clocks spring forward, a time in the skipped hour moves ahead, and when they fall back, the earlier of the two is used. The spreadsheet serial counts days from 30 December 1899, as Excel and Google Sheets do. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/timestamp" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+  </main>
+
+  <script>
+  (() => {
+    const $ = (id) => document.getElementById(id);
+    const STORE = 'timestamp-settings';
+    const NS = { s: 1000000000n, ms: 1000000n, us: 1000n, ns: 1n };
+    const UNIT_NAMES = { s: 'seconds', ms: 'milliseconds', us: 'microseconds', ns: 'nanoseconds' };
+    const MAX_MS = 8.64e15;
+    const DAY = 86400000;
+    // Some browsers list zones under old names (Asia/Calcutta, Europe/Kiev); show today's names where the browser accepts them
+    const RENAMED = {
+      'Africa/Asmera': 'Africa/Asmara', 'America/Buenos_Aires': 'America/Argentina/Buenos_Aires', 'America/Catamarca': 'America/Argentina/Catamarca',
+      'America/Coral_Harbour': 'America/Atikokan', 'America/Cordoba': 'America/Argentina/Cordoba', 'America/Godthab': 'America/Nuuk',
+      'America/Indianapolis': 'America/Indiana/Indianapolis', 'America/Jujuy': 'America/Argentina/Jujuy', 'America/Louisville': 'America/Kentucky/Louisville',
+      'America/Mendoza': 'America/Argentina/Mendoza', 'Asia/Calcutta': 'Asia/Kolkata', 'Asia/Katmandu': 'Asia/Kathmandu', 'Asia/Rangoon': 'Asia/Yangon',
+      'Asia/Saigon': 'Asia/Ho_Chi_Minh', 'Atlantic/Faeroe': 'Atlantic/Faroe', 'Europe/Kiev': 'Europe/Kyiv', 'Pacific/Enderbury': 'Pacific/Kanton',
+      'Pacific/Ponape': 'Pacific/Pohnpei', 'Pacific/Truk': 'Pacific/Chuuk',
+    };
+    const modernZone = (zone) => {
+      const name = RENAMED[zone];
+      if (!name) return zone;
+      try { new Intl.DateTimeFormat('en-US', { timeZone: name }); return name; } catch { return zone; }
+    };
+    const browserZone = modernZone(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+
+    // ---------- Time zone math ----------
+    // UTC milliseconds for a calendar date and time, safe for years below 100
+    function utc(y, mo, d, h = 0, mi = 0, s = 0, ms = 0) {
+      const date = new Date(0);
+      date.setUTCFullYear(y, mo, d);
+      date.setUTCHours(h, mi, s, ms);
+      return date.getTime();
+    }
+    const partsCache = new Map();
+    function formatter(zone) {
+      if (!partsCache.has(zone)) {
+        partsCache.set(zone, new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', era: 'short' }));
+      }
+      return partsCache.get(zone);
+    }
+    // The wall clock in a zone at an instant
+    function wall(t, zone) {
+      const p = {};
+      formatter(zone).formatToParts(new Date(t)).forEach(({ type, value }) => { p[type] = value; });
+      const year = p.era === 'BC' || p.era === 'B' ? 1 - Number(p.year) : Number(p.year);
+      return { y: year, mo: Number(p.month) - 1, d: Number(p.day), h: Number(p.hour) % 24, mi: Number(p.minute), s: Number(p.second), ms: ((t % 1000) + 1000) % 1000 };
+    }
+    const offsetAt = (t, zone) => {
+      const w = wall(t, zone);
+      return utc(w.y, w.mo, w.d, w.h, w.mi, w.s) - Math.floor(t / 1000) * 1000;
+    };
+    // Instant for a wall clock time in a zone, handling skipped and repeated times
+    function fromWall(w, zone) {
+      const guess = utc(w.y, w.mo, w.d, w.h, w.mi, w.s, w.ms);
+      const before = offsetAt(guess - DAY, zone);
+      const after = offsetAt(guess + DAY, zone);
+      const candidates = [...new Set([guess - before, guess - after])].sort((a, b) => a - b);
+      const same = (t) => { const x = wall(t, zone); return x.y === w.y && x.mo === w.mo && x.d === w.d && x.h === w.h && x.mi === w.mi && x.s === w.s; };
+      const valid = candidates.filter(same);
+      if (valid.length === 0) return { t: guess - before, kind: 'skipped' };
+      return { t: valid[0], kind: valid.length > 1 ? 'repeated' : 'exact' };
+    }
+    const pad = (n, len = 2) => String(Math.abs(n)).padStart(len, '0');
+    const formatOffset = (ms, colon = true) => {
+      const minutes = Math.round(ms / 60000);
+      const sign = minutes < 0 ? '-' : '+';
+      return `${sign}${pad(Math.floor(Math.abs(minutes) / 60))}${colon ? ':' : ''}${pad(Math.abs(minutes) % 60)}`;
+    };
+
+    // ---------- Parsing ----------
+    const floorDiv = (a, b) => (a / b) - ((a % b !== 0n && (a < 0n) !== (b < 0n)) ? 1n : 0n);
+    const ISO = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d{1,9}))?)?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
+    const HAS_ZONE = /\b(?:GMT|UTC|UT|Z|[ECMP][SD]T)\b|[+-]\d{2}:?\d{2}\s*(?:\(.*\))?$/i;
+
+    function parse(text, unit, zone) {
+      const value = text.trim();
+      if (!value) return { empty: true };
+      const num = value.replace(/[_,\s](?=\d)/g, '').match(/^([+-]?)(\d+)(?:\.(\d+))?$/);
+      if (num) {
+        const [, sign, whole, fraction = ''] = num;
+        const magnitude = Number(whole);
+        const picked = unit !== 'auto' ? unit : magnitude < 1e11 ? 's' : magnitude < 1e14 ? 'ms' : magnitude < 1e17 ? 'us' : 'ns';
+        const scale = NS[picked];
+        const fracDigits = String(scale).length - 1;
+        const fracNs = fracDigits ? BigInt((fraction.slice(0, fracDigits) || '0').padEnd(fracDigits, '0')) : 0n;
+        let ns = BigInt(whole) * scale + fracNs;
+        if (sign === '-') ns = -ns;
+        const digits = whole.replace(/^0+(?=\d)/, '').length;
+        const how = unit === 'auto'
+          ? `Read as ${UNIT_NAMES[picked]} since 1 January 1970 UTC (${digits} ${digits === 1 ? 'digit' : 'digits'}).`
+          : `Read as ${UNIT_NAMES[picked]} since 1 January 1970 UTC.`;
+        return { ns, how, unit: picked, numeric: true };
+      }
+      const iso = value.match(ISO);
+      if (iso) {
+        const [, y, mo, d, h = '0', mi = '0', s = '0', frac = '', off] = iso;
+        const w = { y: Number(y), mo: Number(mo) - 1, d: Number(d), h: Number(h), mi: Number(mi), s: Number(s), ms: Number((frac + '000').slice(0, 3)) };
+        const check = new Date(utc(w.y, w.mo, w.d));
+        if (w.mo > 11 || check.getUTCMonth() !== w.mo || check.getUTCDate() !== w.d || w.h > 23 || w.mi > 59 || w.s > 59) {
+          return { error: 'That date or time doesn’t exist. Check the month, day and time.' };
+        }
+        const subMs = BigInt((frac.padEnd(9, '0')).slice(3, 9) || '0');
+        if (off) {
+          let offsetMs = 0;
+          if (off.toUpperCase() !== 'Z') {
+            const m = off.match(/([+-])(\d{2}):?(\d{2})?/);
+            offsetMs = (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] || 0)) * 60000;
+          }
+          const t = utc(w.y, w.mo, w.d, w.h, w.mi, w.s, w.ms) - offsetMs;
+          return { ns: BigInt(t) * 1000000n + subMs, how: `Read as ISO 8601 with ${off.toUpperCase() === 'Z' ? 'UTC (Z)' : `the offset ${off}`}.` };
+        }
+        const r = fromWall(w, zone);
+        return { ns: BigInt(r.t) * 1000000n + subMs, how: zoneNote(r.kind, zone, r.t, iso[4] === undefined) };
+      }
+      const parsed = Date.parse(value);
+      if (Number.isNaN(parsed)) return { error: 'Couldn’t read that as a timestamp or date. Try a Unix number or a date like 2026-12-11 09:30.' };
+      if (HAS_ZONE.test(value)) return { ns: BigInt(parsed) * 1000000n, how: 'Read with the time zone it gives.' };
+      // No zone given: keep the wall clock time the browser read, in the chosen zone
+      const local = new Date(parsed);
+      const r = fromWall({ y: local.getFullYear(), mo: local.getMonth(), d: local.getDate(), h: local.getHours(), mi: local.getMinutes(), s: local.getSeconds(), ms: local.getMilliseconds() }, zone);
+      return { ns: BigInt(r.t) * 1000000n, how: zoneNote(r.kind, zone, r.t, false) };
+    }
+    function zoneNote(kind, zone, t, dateOnly) {
+      const name = zoneName(zone);
+      const base = dateOnly ? `No time given, so read as midnight in ${name}.` : `No time zone given, so read as ${name} time.`;
+      if (kind === 'skipped') return `${base} Clocks spring forward there and skip that time, so it’s moved ahead to ${new Intl.DateTimeFormat('en-US', { timeZone: zone, timeStyle: 'short' }).format(t)}.`;
+      if (kind === 'repeated') return `${base} That time happens twice there as clocks fall back, so the first one is used.`;
+      return base;
+    }
+    const zoneName = (zone) => zone.replace(/_/g, ' ');
+
+    // ---------- Formats ----------
+    const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+    function relative(t) {
+      const diff = t - Date.now();
+      const abs = Math.abs(diff);
+      const units = [['year', 31556952000], ['month', 2629746000], ['week', 604800000], ['day', DAY], ['hour', 3600000], ['minute', 60000], ['second', 1000]];
+      for (const [unit, size] of units) {
+        if (abs >= size || unit === 'second') return rtf.format(Math.round(diff / size), unit);
+      }
+      return '';
+    }
+    const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    function isoWeek(y, mo, d) {
+      const t = utc(y, mo, d);
+      const day = (new Date(t).getUTCDay() + 6) % 7;
+      const thursday = t + (3 - day) * DAY;
+      const year = new Date(thursday).getUTCFullYear();
+      return { week: 1 + Math.floor((thursday - utc(year, 0, 1)) / (7 * DAY)), year };
+    }
+    const decimal = (ns, scale) => {
+      const whole = floorDiv(ns, scale);
+      const rest = ns - whole * scale;
+      if (!rest) return whole.toString();
+      // Show negative fractions the usual way: -1.5 rather than -2 + 0.5
+      const digits = String(scale).length - 1;
+      if (ns < 0n) {
+        const pos = -ns;
+        const w = pos / scale;
+        return `-${w}.${String(pos - w * scale).padStart(digits, '0').replace(/0+$/, '')}`;
+      }
+      return `${whole}.${String(rest).padStart(digits, '0').replace(/0+$/, '')}`;
+    };
+    const year4 = (y) => (y >= 0 && y <= 9999 ? pad(y, 4) : String(y));
+
+    function rowsFor(ns, zone, unit) {
+      const t = Number(floorDiv(ns, 1000000n));
+      const w = wall(t, zone);
+      const offset = offsetAt(t, zone);
+      const msPart = w.ms ? `.${pad(w.ms, 3)}` : '';
+      const date = `${year4(w.y)}-${pad(w.mo + 1)}-${pad(w.d)}`;
+      const time = `${pad(w.h)}:${pad(w.mi)}:${pad(w.s)}`;
+      const weekday = WEEKDAYS[new Date(utc(w.y, w.mo, w.d)).getUTCDay()];
+      const dayOfYear = Math.round((utc(w.y, w.mo, w.d) - utc(w.y, 0, 1)) / DAY) + 1;
+      const week = isoWeek(w.y, w.mo, w.d);
+      const serialStart = utc(1900, 2, 1);
+      const wallMs = utc(w.y, w.mo, w.d, w.h, w.mi, w.s, w.ms);
+      const serial = wallMs >= serialStart ? String(Number(((wallMs - utc(1899, 11, 30)) / DAY).toFixed(6))) : '—';
+      const u = new Date(t);
+      const rows = [
+        ['Unix time (seconds)', decimal(ns, NS.s)],
+        ['Unix time (milliseconds)', decimal(ns, NS.ms)],
+      ];
+      if (unit === 'us' || unit === 'ns' || ns % 1000000n !== 0n) {
+        rows.push(['Unix time (microseconds)', decimal(ns, NS.us)], ['Unix time (nanoseconds)', ns.toString()]);
+      }
+      rows.push(['ISO 8601, UTC', u.toISOString()]);
+      // With UTC chosen, the row above already says it all
+      if (zone !== 'UTC') rows.push([`ISO 8601, ${zoneName(zone)}`, `${date}T${time}${msPart}${formatOffset(offset)}`]);
+      rows.push(
+        [`Readable, ${zoneName(zone)}`, new Intl.DateTimeFormat('en-US', { timeZone: zone, dateStyle: 'full', timeStyle: 'long' }).format(u)],
+        ['Relative', relative(t)],
+        ['Email date (RFC 2822)', `${weekday}, ${pad(w.d)} ${MONTHS[w.mo]} ${year4(w.y)} ${time} ${formatOffset(offset, false)}`],
+        ['HTTP date', u.toUTCString()],
+        ['Date and time, no zone', `${date} ${time}${msPart}`],
+        ['Spreadsheet serial', serial],
+        ['Calendar', `Day ${dayOfYear} of ${w.y} · ISO week ${week.week} of ${week.year} · UTC${formatOffset(offset)}`],
+      );
+      return rows;
+    }
+
+    // ---------- Rendering ----------
+    const entry = $('entry');
+    const unitSelect = $('unit');
+    const zoneSelect = $('zone');
+    let current = null;
+
+    function render() {
+      const result = parse(entry.value, unitSelect.value, zoneSelect.value);
+      const reading = $('reading');
+      const list = $('rows');
+      $('note').textContent = '';
+      entry.setAttribute('aria-invalid', String(Boolean(result.error)));
+      const fail = (message) => {
+        reading.dataset.state = 'error';
+        reading.textContent = message;
+        list.textContent = '';
+        current = null;
+      };
+      if (result.empty) {
+        reading.dataset.state = '';
+        reading.textContent = 'Paste a Unix timestamp or a date, or use the current time.';
+        list.textContent = '';
+        current = null;
+        return;
+      }
+      if (result.error) return fail(result.error);
+      const t = Number(floorDiv(result.ns, 1000000n));
+      if (!(Math.abs(t) <= MAX_MS) || new Date(t).getUTCFullYear() < 1 || new Date(t).getUTCFullYear() > 9999) {
+        return fail('That’s outside the years 1 to 9999, which this tool supports.');
+      }
+      let how = result.how;
+      if (result.numeric) {
+        const seconds = floorDiv(result.ns, NS.s);
+        if (seconds > 2147483647n) how += ' That’s after 03:14:07 UTC on 19 January 2038, so it doesn’t fit in a signed 32-bit Unix time.';
+      }
+      reading.dataset.state = '';
+      reading.textContent = how;
+      current = { ns: result.ns, t, unit: result.unit };
+      list.textContent = '';
+      rowsFor(result.ns, zoneSelect.value, result.unit).forEach(([label, value]) => {
+        const li = document.createElement('li');
+        li.className = 'row';
+        const name = document.createElement('span');
+        name.className = 'row__label';
+        name.textContent = label;
+        const out = document.createElement('code');
+        out.className = 'row__value';
+        out.textContent = value;
+        if (label === 'Relative') out.dataset.relative = '';
+        const copy = document.createElement('button');
+        copy.className = 'btn';
+        copy.type = 'button';
+        copy.textContent = 'Copy';
+        copy.setAttribute('aria-label', `Copy ${label}`);
+        copy.disabled = value === '—';
+        copy.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(out.textContent);
+            $('note').textContent = `Copied “${out.textContent}”.`;
+          } catch {
+            $('note').textContent = 'Couldn’t copy. Select the value and copy it instead.';
+          }
+        });
+        li.append(name, out, copy);
+        list.append(li);
+      });
+    }
+
+    // ---------- Time zones ----------
+    const zones = [...new Set((typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London', 'Europe/Paris', 'Asia/Kolkata', 'Asia/Tokyo', 'Australia/Sydney']).map(modernZone))]
+      .filter((z) => z !== 'UTC' && z !== browserZone)
+      .sort();
+    const addZone = (zone, label) => {
+      const o = document.createElement('option');
+      o.value = zone;
+      o.textContent = label || zoneName(zone);
+      zoneSelect.append(o);
+    };
+    if (browserZone !== 'UTC') addZone(browserZone, `${zoneName(browserZone)} (yours)`);
+    addZone('UTC', 'UTC');
+    zones.forEach((z) => addZone(z));
+
+    // ---------- Settings and events ----------
+    function save() {
+      try { localStorage.setItem(STORE, JSON.stringify({ zone: zoneSelect.value, unit: unitSelect.value })); } catch { /* optional */ }
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
+      if ([...zoneSelect.options].some((o) => o.value === saved.zone)) zoneSelect.value = saved.zone;
+      if (['auto', 's', 'ms', 'us', 'ns'].includes(saved.unit)) unitSelect.value = saved.unit;
+    } catch { /* keep the defaults */ }
+
+    let timer = 0;
+    entry.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(render, 120);
+    });
+    unitSelect.addEventListener('change', () => { save(); render(); });
+    zoneSelect.addEventListener('change', () => { save(); render(); });
+    document.querySelectorAll('[data-example]').forEach((b) => b.addEventListener('click', () => {
+      entry.value = b.dataset.example;
+      if (unitSelect.value !== 'auto') { unitSelect.value = 'auto'; save(); }
+      render();
+    }));
+    const nowSeconds = () => String(Math.floor(Date.now() / 1000));
+    $('use-now').addEventListener('click', () => {
+      entry.value = nowSeconds();
+      render();
+      entry.focus();
+    });
+
+    // Tick the clock and the relative time once a second
+    function tick() {
+      $('now-value').textContent = nowSeconds();
+      const rel = document.querySelector('[data-relative]');
+      if (rel && current) rel.textContent = relative(current.t);
+      setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
+    }
+
+    const fromUrl = new URLSearchParams(location.search).get('t');
+    entry.value = fromUrl || nowSeconds();
+    render();
+    tick();
+  })();
+  </script>
+</body>
+</html>
