@@ -321,7 +321,20 @@
       get() { try { return JSON.parse(localStorage.getItem('cron-explainer')) || {}; } catch { return {}; } },
       set(v) { try { localStorage.setItem('cron-explainer', JSON.stringify(v)); } catch { /* storage unavailable */ } },
     };
-    const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'your time zone';
+    // Some browsers list zones under old names (Asia/Calcutta, Europe/Kiev); show today's name where the browser accepts it
+    const RENAMED = {
+      'Africa/Asmera': 'Africa/Asmara', 'America/Buenos_Aires': 'America/Argentina/Buenos_Aires', 'America/Catamarca': 'America/Argentina/Catamarca',
+      'America/Coral_Harbour': 'America/Atikokan', 'America/Cordoba': 'America/Argentina/Cordoba', 'America/Godthab': 'America/Nuuk',
+      'America/Indianapolis': 'America/Indiana/Indianapolis', 'America/Jujuy': 'America/Argentina/Jujuy', 'America/Louisville': 'America/Kentucky/Louisville',
+      'America/Mendoza': 'America/Argentina/Mendoza', 'Asia/Calcutta': 'Asia/Kolkata', 'Asia/Katmandu': 'Asia/Kathmandu', 'Asia/Rangoon': 'Asia/Yangon',
+      'Asia/Saigon': 'Asia/Ho_Chi_Minh', 'Atlantic/Faeroe': 'Atlantic/Faroe', 'Europe/Kiev': 'Europe/Kyiv', 'Pacific/Enderbury': 'Pacific/Kanton',
+      'Pacific/Ponape': 'Pacific/Pohnpei', 'Pacific/Truk': 'Pacific/Chuuk',
+    };
+    const localZone = (() => {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (!zone) return 'your time zone';
+      try { return RENAMED[zone] && new Intl.DateTimeFormat('en-US', { timeZone: RENAMED[zone] }) ? RENAMED[zone] : zone; } catch { return zone; }
+    })();
     $('zone-local').textContent = `Your time (${localZone.split('/').pop().replace(/_/g, ' ')})`;
     let zone = 'local';
 

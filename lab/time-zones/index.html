@@ -204,10 +204,21 @@
     const $ = (id) => document.getElementById(id);
 
     const isZone = (zone) => { try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); return true; } catch { return false; } };
-    const LOCAL = (() => { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; return z && isZone(z) ? z : 'UTC'; })();
+    // Some browsers list zones under old names (Asia/Calcutta, Europe/Kiev); show today's names where the browser accepts them
+    const RENAMED = {
+      'Africa/Asmera': 'Africa/Asmara', 'America/Buenos_Aires': 'America/Argentina/Buenos_Aires', 'America/Catamarca': 'America/Argentina/Catamarca',
+      'America/Coral_Harbour': 'America/Atikokan', 'America/Cordoba': 'America/Argentina/Cordoba', 'America/Godthab': 'America/Nuuk',
+      'America/Indianapolis': 'America/Indiana/Indianapolis', 'America/Jujuy': 'America/Argentina/Jujuy', 'America/Louisville': 'America/Kentucky/Louisville',
+      'America/Mendoza': 'America/Argentina/Mendoza', 'Asia/Calcutta': 'Asia/Kolkata', 'Asia/Katmandu': 'Asia/Kathmandu', 'Asia/Rangoon': 'Asia/Yangon',
+      'Asia/Saigon': 'Asia/Ho_Chi_Minh', 'Atlantic/Faeroe': 'Atlantic/Faroe', 'Europe/Kiev': 'Europe/Kyiv', 'Pacific/Enderbury': 'Pacific/Kanton',
+      'Pacific/Ponape': 'Pacific/Pohnpei', 'Pacific/Truk': 'Pacific/Chuuk',
+    };
+    const modernZone = (zone) => (RENAMED[zone] && isZone(RENAMED[zone]) ? RENAMED[zone] : zone);
+    const LOCAL = (() => { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; return z && isZone(z) ? modernZone(z) : 'UTC'; })();
     const ZONES = (() => {
       let list = [];
       try { list = Intl.supportedValuesOf('timeZone'); } catch { list = ['America/Los_Angeles', 'America/Denver', 'America/Chicago', 'America/New_York', 'America/Sao_Paulo', 'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'Africa/Lagos', 'Asia/Dubai', 'Asia/Kolkata', 'Asia/Shanghai', 'Asia/Tokyo', 'Australia/Sydney', 'Pacific/Auckland']; }
+      list = [...new Set(list.map(modernZone))].sort();
       return list.includes('UTC') ? list : list.concat('UTC');
     })();
     // Common places that aren't the city an IANA zone is named after
@@ -283,15 +294,25 @@
     let shared = false;   // viewing someone's link: nothing is saved over the visitor's own list
     const save = () => { if (!shared) store.set({ cities, base, hour12 }); };
 
+    // A city under today's zone name; a label that was just the old city name follows the rename
+    function upgrade(zone, label) {
+      const name = modernZone(zone);
+      const text = typeof label === 'string' ? label.trim().slice(0, 40) : '';
+      return { zone: name, label: text && text !== cityOf(zone) ? text : cityOf(name) };
+    }
+
     function loadState() {
       const saved = store.get();
       if (saved && Array.isArray(saved.cities)) {
+        const seen = new Set();
         cities = saved.cities
           .filter((c) => c && typeof c.zone === 'string' && isZone(c.zone))
-          .map((c) => ({ zone: c.zone, label: typeof c.label === 'string' && c.label.trim() ? c.label.slice(0, 40) : cityOf(c.zone) }))
+          .map((c) => upgrade(c.zone, c.label))
+          .filter((c) => !seen.has(`${c.zone}|${c.label}`) && seen.add(`${c.zone}|${c.label}`))
           .slice(0, MAX_CITIES);
         hour12 = saved.hour12 !== false;
-        base = cities.some((c) => c.zone === saved.base) ? saved.base : null;
+        const savedBase = typeof saved.base === 'string' ? modernZone(saved.base) : null;
+        base = cities.some((c) => c.zone === savedBase) ? savedBase : null;
       }
       if (!cities.length) {
         cities = [LOCAL, ...DEFAULT_OTHERS.filter((z) => z !== LOCAL)].map((zone) => ({ zone, label: cityOf(zone) }));
@@ -317,7 +338,7 @@
       const linked = params.getAll('c')
         .map((entry) => {
           const [zone, label = ''] = entry.split('|');
-          return zone && isZone(zone) ? { zone, label: label.trim() ? label.trim().slice(0, 40) : cityOf(zone) } : null;
+          return zone && isZone(zone) ? upgrade(zone, label) : null;
         })
         .filter((c) => c && !seen.has(`${c.zone}|${c.label}`) && seen.add(`${c.zone}|${c.label}`));
       if (!Number.isFinite(at) || !linked.length) return false;
@@ -340,8 +361,10 @@
       if (exact) return { zone: exact, label: cityOf(exact) };
       const city = ZONES.find((z) => cityOf(z).toLowerCase() === q);
       if (city) return { zone: city, label: cityOf(city) };
+      const old = Object.keys(RENAMED).find((z) => cityOf(z).toLowerCase() === q);
+      if (old) { const zone = modernZone(old); return { zone, label: cityOf(zone) }; }
       if (isZone(raw)) {
-        const zone = new Intl.DateTimeFormat('en-US', { timeZone: raw }).resolvedOptions().timeZone;
+        const zone = modernZone(new Intl.DateTimeFormat('en-US', { timeZone: raw }).resolvedOptions().timeZone);
         return { zone, label: cityOf(zone) };
       }
       return null;
