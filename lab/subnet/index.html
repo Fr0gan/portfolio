@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Use the light/dark choice saved on the homepage -->
+  <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+  <title>Subnet Calculator | Logan Loftus</title>
+  <meta name="description" content="Work out the network, netmask, broadcast address and host range of any IPv4 or IPv6 block, split it into subnets, turn an address range into CIDR blocks, and check whether an address is inside." />
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../projects/projects.css" />
+  <style>
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; transition: opacity 0.2s; }
+    .panel.is-stale { opacity: 0.45; }
+    .panel__title { font-family: var(--font-head); font-size: 1.1rem; }
+    .panel__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+    .panel__hint { color: var(--muted); font-size: 0.9rem; }
+
+    .entry {
+      width: 100%;
+      min-height: 3.2rem;
+      padding: 10px 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 1.15rem;
+    }
+    .entry--small { min-height: 2.75rem; font-size: 1rem; }
+    .entry:focus, .select:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .entry[aria-invalid="true"] { border-color: var(--danger); }
+    .reading { color: var(--muted); font-size: 0.92rem; }
+    .reading[data-state="error"] { color: var(--danger); }
+
+    .prefix { display: grid; grid-template-columns: auto minmax(0, 1fr) 3.4rem; align-items: center; gap: 12px; color: var(--muted); font-size: 0.88rem; font-weight: 500; }
+    .prefix input { width: 100%; min-width: 0; accent-color: var(--accent); }
+    .prefix input:disabled { opacity: 0.5; }
+    .prefix output { color: var(--text); font-family: var(--font-mono); font-size: 1rem; text-align: right; }
+
+    .examples { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--muted); font-size: 0.86rem; }
+    .examples button {
+      padding: 3px 10px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+    .examples button:hover { border-color: var(--border-strong); }
+
+    .rows { display: grid; list-style: none; }
+    .row {
+      display: grid;
+      grid-template-columns: 12rem minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 4px 14px;
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
+    }
+    .row:first-child { border-top: 0; padding-top: 0; }
+    .row__label { color: var(--muted); font-size: 0.9rem; }
+    .row__value { min-width: 0; font-family: var(--font-mono); font-size: 0.92rem; overflow-wrap: anywhere; }
+    .row__value--text { font-family: var(--font-body); font-size: 0.95rem; }
+    .row .btn { padding: 5px 12px; font-size: 0.85rem; }
+    .note { min-height: 1.4em; color: var(--muted); font-size: 0.88rem; }
+
+    .binary { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--border); }
+    .sub-title { font-size: 0.95rem; font-weight: 600; }
+    .bits { display: flex; flex-wrap: wrap; gap: 8px 14px; font-family: var(--font-mono); font-size: 0.98rem; letter-spacing: 0.06em; }
+    .bits--v6 { gap: 8px 12px; font-size: 0.82rem; letter-spacing: 0.02em; }
+    .bits__net { color: var(--accent); font-weight: 500; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+    .bits__host { color: var(--muted); }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--muted); font-size: 0.85rem; }
+    .legend__net { color: var(--accent); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+
+    .list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+    .list-tools label { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.88rem; font-weight: 500; }
+    .list-tools .select { min-height: 2.4rem; max-width: 100%; }
+    .list-tools .btn { padding: 7px 14px; font-size: 0.88rem; }
+    .list-summary { color: var(--muted); font-size: 0.9rem; }
+    .list-wrap { max-height: 26rem; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+    .list-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .subnets { display: grid; list-style: none; }
+    .subnet { display: grid; gap: 2px; padding: 9px 14px; border-top: 1px solid var(--border); }
+    .subnet:first-child { border-top: 0; }
+    .subnet__cidr { font-family: var(--font-mono); font-size: 0.95rem; font-weight: 500; overflow-wrap: anywhere; }
+    .subnet__range { color: var(--muted); font-family: var(--font-mono); font-size: 0.82rem; overflow-wrap: anywhere; }
+
+    .verdict { min-height: 1.5em; font-size: 0.98rem; overflow-wrap: anywhere; }
+    .verdict strong { font-weight: 600; }
+    .verdict[data-state="yes"] strong { color: var(--success); }
+    .verdict[data-state="no"] strong { color: var(--danger); }
+    .verdict[data-state="partly"] strong { color: var(--warning); }
+    .verdict[data-state="error"] { color: var(--danger); }
+
+    @media (max-width: 640px) {
+      .row { grid-template-columns: minmax(0, 1fr) auto; }
+      .row__value { grid-column: 1 / -1; grid-row: 2; }
+      .prefix { grid-template-columns: minmax(0, 1fr) auto; }
+      .prefix input { grid-column: 1 / -1; grid-row: 2; }
+      .list-tools, .list-tools label { width: 100%; }
+      .list-tools .select { flex: 1; min-width: 0; }
+      .subnet { padding: 9px 12px; }
+      .subnet__range { font-size: 0.78rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="../../index.html">← Back to portfolio</a>
+    <span class="topbar__title">Lab · Subnet Calculator</span>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>Subnet Calculator</h1>
+      <p>Type an IP address with a prefix or netmask to see its network, broadcast address, usable hosts and address type, for IPv4 or IPv6. Split the block into smaller subnets, turn a range of addresses into the fewest CIDR blocks, or check whether an address falls inside.</p>
+    </div>
+
+    <div class="stack">
+      <section class="panel" aria-labelledby="input-title">
+        <h2 class="panel__title" id="input-title"><label for="entry">Address, block or range</label></h2>
+        <input class="entry" id="entry" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="reading" />
+        <p class="reading" id="reading" role="status"></p>
+        <div class="prefix">
+          <label for="prefix">Prefix length</label>
+          <input id="prefix" type="range" min="0" max="32" step="1" value="24" />
+          <output id="prefix-out" for="prefix">/24</output>
+        </div>
+        <div class="examples" role="group" aria-label="Examples">
+          <span>Try</span>
+          <button type="button" data-example="192.168.1.10/24">192.168.1.10/24</button>
+          <button type="button" data-example="172.16.5.4 255.255.240.0">172.16.5.4 255.255.240.0</button>
+          <button type="button" data-example="100.64.0.0/10">100.64.0.0/10</button>
+          <button type="button" data-example="10.0.0.5 - 10.0.0.20">10.0.0.5 - 10.0.0.20</button>
+          <button type="button" data-example="2001:db8:abcd::/48">2001:db8:abcd::/48</button>
+          <button type="button" data-example="fe80::1%eth0/64">fe80::1%eth0/64</button>
+        </div>
+      </section>
+
+      <section class="panel" id="details-panel" aria-labelledby="details-title" hidden>
+        <h2 class="panel__title" id="details-title">Details</h2>
+        <ul class="rows" id="rows"></ul>
+        <div class="binary" id="binary">
+          <h3 class="sub-title">In binary</h3>
+          <p class="sr-only" id="binary-text"></p>
+          <div class="bits" id="bits" aria-hidden="true"></div>
+          <p class="legend" aria-hidden="true"><span class="legend__net" id="legend-net"></span><span id="legend-host"></span></p>
+        </div>
+        <p class="note" id="note" role="status"></p>
+      </section>
+
+      <section class="panel" id="list-panel" aria-labelledby="list-title" hidden>
+        <div class="panel__head">
+          <h2 class="panel__title" id="list-title">Split into subnets</h2>
+          <div class="list-tools">
+            <label id="split-label">Size <select class="select" id="split"></select></label>
+            <button class="btn" id="copy-list" type="button">Copy list</button>
+          </div>
+        </div>
+        <p class="list-summary" id="list-summary"></p>
+        <div class="list-wrap" id="list-wrap" tabindex="0" role="region" aria-label="List of subnets">
+          <ol class="subnets" id="subnets"></ol>
+        </div>
+        <p class="note" id="list-note" role="status"></p>
+      </section>
+
+      <section class="panel" id="check-panel" aria-labelledby="check-title" hidden>
+        <h2 class="panel__title" id="check-title"><label for="check">Is it inside?</label></h2>
+        <p class="panel__hint" id="check-hint">Type an address, block or range to see whether it falls inside the one above.</p>
+        <input class="entry entry--small" id="check" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="check-hint" />
+        <p class="verdict" id="check-result" role="status"></p>
+      </section>
+    </div>
+
+    <p class="footnote">A Lab experiment, written in plain JavaScript with BigInt, so the math is exact for every IPv6 block down to /0. Address types follow the IANA special-purpose address registries. A /31 is counted as a point-to-point link with two usable addresses (RFC 3021), and IPv6 has no broadcast address, so every address in an IPv6 block counts. Addresses with leading zeros are refused, since some tools read them as octal. Nothing you type leaves your browser. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/subnet" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+  </main>
+
+  <script>
+  (() => {
+    const $ = (id) => document.getElementById(id);
+    const WIDTH = { 4: 32, 6: 128 };
+    const LIST_LIMIT = 256;
+    const COPY_LIMIT = 65536;
+
+    class Bad extends Error {}
+    const ones = (bits) => (1n << BigInt(bits)) - 1n;
+    const blockSize = (family, prefix) => 1n << BigInt(WIDTH[family] - prefix);
+    const bitLength = (n) => (n === 0n ? 0 : n.toString(2).length);
+    const isPow2 = (n) => n > 0n && (n & (n - 1n)) === 0n;
+    const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+    const sup = (n) => String(n).split('').map((d) => SUP[d]).join('');
+    const count = (n) => n.toLocaleString('en-US');
+    // Short form for headlines: huge powers of two as 2⁶⁴
+    const amount = (n) => (isPow2(n) && bitLength(n) > 40 ? `2${sup(bitLength(n) - 1)}` : count(n));
+    // Long form for the details: every digit, with the power of two alongside
+    const exact = (n) => (isPow2(n) && bitLength(n) > 16 ? `${count(n)} (2${sup(bitLength(n) - 1)})` : count(n));
+    const plural = (n, one, many) => (n === 1n ? one : many);
+
+    // ---------- Parsing ----------
+    function parseV4(text) {
+      const parts = text.split('.');
+      if (parts.length !== 4 || parts.some((p) => !/^\d+$/.test(p))) {
+        throw new Bad(`${text} isn't an IPv4 address. It needs four numbers from 0 to 255 with dots between them, like 192.168.1.10.`);
+      }
+      for (const p of parts) {
+        if (p.length > 1 && p[0] === '0') throw new Bad(`${text} has a leading zero in ${p}. Some tools read that as octal, so write it without the zero.`);
+        if (Number(p) > 255) throw new Bad(`${text} isn't an IPv4 address: ${p} is more than 255.`);
+      }
+      return parts.reduce((acc, p) => (acc << 8n) | BigInt(p), 0n);
+    }
+
+    function parseV6(text) {
+      let s = text.toLowerCase();
+      // An IPv4 address written at the end, as in ::ffff:192.0.2.1
+      const dotted = s.match(/^(.*:)([^:]*\.[^:]*)$/);
+      if (dotted) {
+        const n = parseV4(dotted[2]);
+        s = `${dotted[1]}${(n >> 16n).toString(16)}:${(n & 0xffffn).toString(16)}`;
+      }
+      const halves = s.split('::');
+      if (halves.length > 2) throw new Bad(`${text} isn't an IPv6 address: "::" can only appear once.`);
+      const groups = (h) => (h === '' ? [] : h.split(':'));
+      const left = groups(halves[0]);
+      const right = halves.length === 2 ? groups(halves[1]) : [];
+      const bad = [...left, ...right].find((g) => !/^[0-9a-f]{1,4}$/.test(g));
+      if (bad !== undefined) {
+        throw new Bad(bad === ''
+          ? `${text} isn't an IPv6 address: it has an empty group. Use "::" once to stand for a run of zeros.`
+          : `${text} isn't an IPv6 address: "${bad}" isn't a group of 1 to 4 hex digits.`);
+      }
+      let all = left;
+      if (halves.length === 2) {
+        if (left.length + right.length > 7) throw new Bad(`${text} isn't an IPv6 address: it has too many groups for "::" to stand for any zeros.`);
+        all = [...left, ...Array(8 - left.length - right.length).fill('0'), ...right];
+      } else if (left.length !== 8) {
+        throw new Bad(`${text} isn't an IPv6 address: it needs eight groups, or "::" in place of a run of zeros.`);
+      }
+      return all.reduce((acc, g) => (acc << 16n) | BigInt(parseInt(g, 16)), 0n);
+    }
+
+    function parseAddr(raw) {
+      let s = raw.trim();
+      if (s.startsWith('[') && s.endsWith(']')) s = s.slice(1, -1);
+      if (s.includes(':')) {
+        let zone = '';
+        const pct = s.indexOf('%');
+        if (pct !== -1) {
+          zone = s.slice(pct + 1);
+          s = s.slice(0, pct);
+          if (!zone) throw new Bad(`${raw} has a % with no zone after it.`);
+        }
+        return { family: 6, value: parseV6(s), zone };
+      }
+      if (/^[\d.]+$/.test(s)) return { family: 4, value: parseV4(s), zone: '' };
+      throw new Bad(`“${raw}” isn't an IP address. Try 192.168.1.10/24 or 2001:db8::/32.`);
+    }
+
+    function prefixFromMask(text) {
+      const m = parseV4(text);
+      const inverse = ~m & ones(32);
+      if ((inverse & (inverse + 1n)) === 0n) return 32 - bitLength(inverse);
+      if ((m & (m + 1n)) === 0n) {
+        throw new Bad(`${text} looks like a wildcard mask, which is a netmask turned inside out. The netmask is ${fmt4(inverse)}, or /${32 - bitLength(m)}.`);
+      }
+      throw new Bad(`${text} isn't a netmask: its 1 bits have to come first, with no gaps.`);
+    }
+
+    // A block (address with an optional /prefix or netmask) or a range (two addresses)
+    function parseInput(text) {
+      const t = text.trim();
+      if (!t) return null;
+      const ends = t.split(/\s*[-–—]\s*|\s+to\s+/i);
+      if (ends.length > 2 || (ends.length === 2 && ends.some((e) => !e))) throw new Bad('A range has two ends, like 10.0.0.5 - 10.0.0.20.');
+      if (ends.length === 2) {
+        if (ends.some((e) => e.includes('/'))) throw new Bad('Use plain addresses for a range, like 10.0.0.5 - 10.0.0.20, without a prefix.');
+        let a = parseAddr(ends[0]);
+        let b = parseAddr(ends[1]);
+        if (a.family !== b.family) throw new Bad('Both ends of a range need to be IPv4, or both IPv6.');
+        const swapped = a.value > b.value;
+        if (swapped) [a, b] = [b, a];
+        return { kind: 'range', family: a.family, start: a.value, end: b.value, swapped, zone: a.zone || b.zone };
+      }
+      const m = t.match(/^([^\s/]+)(?:\s*\/\s*(\S*)|\s+(\S+))?$/);
+      if (!m) throw new Bad('Type one address with an optional prefix, like 192.168.1.10/24.');
+      const addr = parseAddr(m[1]);
+      const w = WIDTH[addr.family];
+      const p = m[2] ?? m[3];
+      let prefix = w;
+      let mask = null;
+      if (p === '') throw new Bad(`Add a prefix length after the /, from 0 to ${w}.`);
+      if (p !== undefined) {
+        if (/^\d+$/.test(p)) {
+          prefix = Number(p);
+          if (prefix > w) throw new Bad(`/${p} is too long. ${addr.family === 4 ? 'IPv4' : 'IPv6'} prefixes go from /0 to /${w}.`);
+        } else if (addr.family === 4 && p.includes('.')) {
+          prefix = prefixFromMask(p);
+          mask = p;
+        } else if (addr.family === 6 && p.includes(':')) {
+          throw new Bad('IPv6 uses prefix lengths, not netmasks. Write it like 2001:db8::/32.');
+        } else {
+          throw new Bad(`“${p}” isn't a prefix length. Use a number from 0 to ${w}${addr.family === 4 ? ', or a netmask like 255.255.255.0' : ''}.`);
+        }
+      }
+      const size = blockSize(addr.family, prefix);
+      const network = addr.value & ~(size - 1n) & ones(w);
+      return {
+        kind: 'block', family: addr.family, addr: addr.value, addrText: m[1], prefix, size, network,
+        start: network, end: network + size - 1n, noPrefix: p === undefined, mask, zone: addr.zone,
+      };
+    }
+
+    // ---------- Formatting ----------
+    const fmt4 = (v) => [24n, 16n, 8n, 0n].map((s) => String((v >> s) & 255n)).join('.');
+    const groups6 = (v) => Array.from({ length: 8 }, (_, i) => Number((v >> BigInt(112 - i * 16)) & 0xffffn));
+    const expand6 = (v) => groups6(v).map((g) => g.toString(16).padStart(4, '0')).join(':');
+    // RFC 5952: lowercase, no leading zeros, "::" for the longest run of two or more zero groups
+    function fmt6(v) {
+      if (v >> 32n === 0xffffn) return `::ffff:${fmt4(v & ones(32))}`;
+      const g = groups6(v);
+      let best = -1;
+      let bestLen = 1;
+      for (let i = 0; i < 8;) {
+        if (g[i] !== 0) { i++; continue; }
+        let j = i;
+        while (j < 8 && g[j] === 0) j++;
+        if (j - i > bestLen) { best = i; bestLen = j - i; }
+        i = j;
+      }
+      const hex = g.map((x) => x.toString(16));
+      if (best < 0) return hex.join(':');
+      return `${hex.slice(0, best).join(':')}::${hex.slice(best + bestLen).join(':')}`;
+    }
+    const fmt = (family, v) => (family === 4 ? fmt4(v) : fmt6(v));
+    const cidr = (family, network, prefix) => `${fmt(family, network)}/${prefix}`;
+
+    const ptrName = (family, v) => (family === 4
+      ? `${fmt4(v).split('.').reverse().join('.')}.in-addr.arpa`
+      : `${v.toString(16).padStart(32, '0').split('').reverse().join('.')}.ip6.arpa`);
+    function zoneName(family, network, prefix) {
+      if (family === 4) {
+        if (prefix % 8 || prefix === 0 || prefix === 32) return null;
+        return `${fmt4(network).split('.').slice(0, prefix / 8).reverse().join('.')}.in-addr.arpa`;
+      }
+      if (prefix % 4 || prefix === 0 || prefix === 128) return null;
+      return `${network.toString(16).padStart(32, '0').slice(0, prefix / 4).split('').reverse().join('.')}.ip6.arpa`;
+    }
+
+    // ---------- Address types (IANA special-purpose registries) ----------
+    const SPECIAL = { 4: [], 6: [] };
+    [
+      ['0.0.0.0/8', 'Reserved for “this network” (not routable)'],
+      ['0.0.0.0/32', 'Unspecified address'],
+      ['10.0.0.0/8', 'Private (RFC 1918)'],
+      ['100.64.0.0/10', 'Shared address space for carrier-grade NAT (RFC 6598)'],
+      ['127.0.0.0/8', 'Loopback'],
+      ['169.254.0.0/16', 'Link-local (self-assigned)'],
+      ['172.16.0.0/12', 'Private (RFC 1918)'],
+      ['192.0.0.0/24', 'IETF protocol assignments'],
+      ['192.0.2.0/24', 'Documentation (TEST-NET-1)'],
+      ['192.88.99.0/24', '6to4 relay anycast (deprecated)'],
+      ['192.168.0.0/16', 'Private (RFC 1918)'],
+      ['198.18.0.0/15', 'Network benchmarking (RFC 2544)'],
+      ['198.51.100.0/24', 'Documentation (TEST-NET-2)'],
+      ['203.0.113.0/24', 'Documentation (TEST-NET-3)'],
+      ['224.0.0.0/4', 'Multicast'],
+      ['240.0.0.0/4', 'Reserved for future use'],
+      ['255.255.255.255/32', 'Limited broadcast'],
+      ['::/128', 'Unspecified address'],
+      ['::1/128', 'Loopback'],
+      ['::ffff:0:0/96', 'IPv4-mapped address'],
+      ['64:ff9b::/96', 'IPv4/IPv6 translation (NAT64, RFC 6052)'],
+      ['64:ff9b:1::/48', 'Local-use IPv4/IPv6 translation (RFC 8215)'],
+      ['100::/64', 'Discard-only (RFC 6666)'],
+      ['2000::/3', 'Global unicast (public)'],
+      ['2001::/32', 'Teredo tunneling'],
+      ['2001:db8::/32', 'Documentation'],
+      ['2002::/16', '6to4'],
+      ['3fff::/20', 'Documentation (RFC 9637)'],
+      ['fc00::/7', 'Unique local (private, RFC 4193)'],
+      ['fe80::/10', 'Link-local'],
+      ['ff00::/8', 'Multicast'],
+    ].forEach(([text, label]) => {
+      const b = parseInput(text);
+      SPECIAL[b.family].push({ start: b.start, end: b.end, prefix: b.prefix, label });
+    });
+    function typeOf(family, start, end) {
+      let best = null;
+      for (const r of SPECIAL[family]) {
+        if (r.start <= start && end <= r.end && (!best || r.prefix > best.prefix)) best = r;
+      }
+      if (best) return best.label;
+      if (SPECIAL[family].some((r) => r.start <= end && start <= r.end)) return 'Mixed: includes special-use ranges';
+      return family === 4 ? 'Public' : 'Reserved by the IETF (not assigned yet)';
+    }
+
+    // ---------- Block math ----------
+    function hosts4(network, prefix) {
+      const size = blockSize(4, prefix);
+      if (prefix === 32) return { first: network, last: network, count: 1n, broadcast: null };
+      if (prefix === 31) return { first: network, last: network + 1n, count: 2n, broadcast: null };
+      return { first: network + 1n, last: network + size - 2n, count: size - 2n, broadcast: network + size - 1n };
+    }
+    // The fewest CIDR blocks that cover start to end exactly
+    function toBlocks(family, start, end) {
+      const w = WIDTH[family];
+      const out = [];
+      let cur = start;
+      while (cur <= end) {
+        let k = 0;
+        while (k < w && ((cur >> BigInt(k)) & 1n) === 0n) k++;
+        while (k > 0 && cur + (1n << BigInt(k)) - 1n > end) k--;
+        out.push({ network: cur, prefix: w - k });
+        cur += 1n << BigInt(k);
+      }
+      return out;
+    }
+    function covering(family, start, end) {
+      const k = bitLength(start ^ end);
+      return { network: start & ~ones(k), prefix: WIDTH[family] - k };
+    }
+    function describeBlock(family, network, prefix) {
+      if (prefix === WIDTH[family]) return 'Single address';
+      const end = network + blockSize(family, prefix) - 1n;
+      if (family === 6) return `${fmt6(network)} – ${fmt6(end)}`;
+      if (prefix === 31) return `${fmt4(network)} – ${fmt4(end)}, point-to-point`;
+      return `Hosts ${fmt4(network + 1n)} – ${fmt4(end - 1n)} · Broadcast ${fmt4(end)}`;
+    }
+
+    // ---------- Rendering ----------
+    let current = null;
+    let splitChoice = null; // { family, prefix } the visitor picked
+
+    function rowsFor(s) {
+      const f = s.family;
+      const rows = [];
+      const add = (label, value, opts = {}) => rows.push({ label, value, copy: opts.copy !== false, text: !!opts.text });
+      if (s.kind === 'range') {
+        const cover = covering(f, s.start, s.end);
+        add('First address', fmt(f, s.start));
+        add('Last address', fmt(f, s.end));
+        add('Total addresses', exact(s.end - s.start + 1n));
+        add('CIDR blocks', String(s.blocks.length));
+        add('Smallest block that covers it', cidr(f, cover.network, cover.prefix));
+        add('Address type', typeOf(f, s.start, s.end), { copy: false, text: true });
+        return rows;
+      }
+      add('Network', cidr(f, s.network, s.prefix));
+      if (f === 4) {
+        const h = hosts4(s.network, s.prefix);
+        add('Netmask', fmt4(~(s.size - 1n) & ones(32)));
+        add('Wildcard mask', fmt4(s.size - 1n));
+        if (h.broadcast === null) add('Broadcast', s.prefix === 31 ? 'None. A /31 is a point-to-point link with two usable addresses.' : 'None. A /32 is a single address.', { copy: false, text: true });
+        else add('Broadcast', fmt4(h.broadcast));
+        add('Usable hosts', h.first === h.last ? fmt4(h.first) : `${fmt4(h.first)} – ${fmt4(h.last)}`);
+        add('Usable host count', count(h.count));
+        add('Total addresses', exact(s.size));
+      } else {
+        add('First address', fmt6(s.start));
+        add('Last address', fmt6(s.end));
+        add('Total addresses', exact(s.size));
+        if (s.prefix < 64) add('/64 networks inside', exact(1n << BigInt(64 - s.prefix)));
+      }
+      add('Address type', typeOf(f, s.start, s.end), { copy: false, text: true });
+      if (f === 6) {
+        add('Address, shortest form', fmt6(s.addr));
+        add('Address, full form', expand6(s.addr));
+        if (s.addr >> 32n === 0xffffn || s.addr >> 32n === 0x64ff9b0000000000000000n) add('Embedded IPv4 address', fmt4(s.addr & ones(32)));
+      }
+      add('Reverse DNS (PTR) name', ptrName(f, s.addr));
+      const zone = zoneName(f, s.network, s.prefix);
+      if (zone) add('Reverse DNS zone', zone);
+      if (f === 4) {
+        add('As IPv4-mapped IPv6', `::ffff:${fmt4(s.addr)}`);
+        add('As a number', s.addr.toString());
+      }
+      return rows;
+    }
+
+    function readingFor(s) {
+      const f = s.family;
+      const v = f === 4 ? 'IPv4' : 'IPv6';
+      const parts = [];
+      if (s.zone) parts.push(`The zone %${s.zone} only means something on the computer that uses it, so it's left out.`);
+      if (s.kind === 'range') {
+        if (s.swapped) parts.push('The range was backwards, so it now starts at the lower address.');
+        const total = s.end - s.start + 1n;
+        parts.push(`An ${v} range of ${amount(total)} ${plural(total, 'address', 'addresses')}.`);
+        parts.push(s.blocks.length === 1
+          ? `It's exactly one block: ${cidr(f, s.blocks[0].network, s.blocks[0].prefix)}.`
+          : `It takes ${s.blocks.length} CIDR blocks to cover it exactly.`);
+        return parts.join(' ');
+      }
+      if (s.mask) parts.push(`${s.mask} is the same as /${s.prefix}.`);
+      if (s.noPrefix) {
+        parts.push(`A single ${v} address. Add a prefix, like ${f === 4 ? '/24' : '/64'}, or use the slider to see its network.`);
+      } else if (s.addr !== s.network) {
+        parts.push(`${fmt(f, s.addr)} is inside the ${v} block ${cidr(f, s.network, s.prefix)}, which has ${amount(s.size)} ${plural(s.size, 'address', 'addresses')}.`);
+      } else {
+        parts.push(`An ${v} block of ${amount(s.size)} ${plural(s.size, 'address', 'addresses')}.`);
+      }
+      return parts.join(' ');
+    }
+
+    function renderSlider(s) {
+      const slider = $('prefix');
+      slider.disabled = s.kind !== 'block';
+      if (s.kind !== 'block') {
+        slider.removeAttribute('aria-valuetext');
+        $('prefix-out').textContent = '—';
+        return;
+      }
+      slider.max = String(WIDTH[s.family]);
+      slider.value = String(s.prefix);
+      slider.setAttribute('aria-valuetext', `/${s.prefix}, ${amount(s.size)} ${plural(s.size, 'address', 'addresses')}`);
+      $('prefix-out').textContent = `/${s.prefix}`;
+    }
+
+    function renderRows(s) {
+      const list = $('rows');
+      list.textContent = '';
+      $('note').textContent = '';
+      rowsFor(s).forEach((r) => {
+        const li = document.createElement('li');
+        li.className = 'row';
+        const name = document.createElement('span');
+        name.className = 'row__label';
+        name.textContent = r.label;
+        const out = document.createElement(r.text ? 'span' : 'code');
+        out.className = `row__value${r.text ? ' row__value--text' : ''}`;
+        out.textContent = r.value;
+        li.append(name, out);
+        if (r.copy) {
+          const copy = document.createElement('button');
+          copy.className = 'btn';
+          copy.type = 'button';
+          copy.textContent = 'Copy';
+          copy.setAttribute('aria-label', `Copy ${r.label}`);
+          copy.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(r.value);
+              $('note').textContent = `Copied “${r.value}”.`;
+            } catch {
+              $('note').textContent = 'Couldn’t copy. Select the value and copy it instead.';
+            }
+          });
+          li.append(copy);
+        } else {
+          li.append(document.createElement('span'));
+        }
+        list.append(li);
+      });
+    }
+
+    function renderBinary(s) {
+      const box = $('binary');
+      box.hidden = s.kind !== 'block';
+      if (box.hidden) return;
+      const w = WIDTH[s.family];
+      const size = s.family === 4 ? 8 : 16;
+      const bits = s.addr.toString(2).padStart(w, '0');
+      const wrap = $('bits');
+      wrap.textContent = '';
+      wrap.classList.toggle('bits--v6', s.family === 6);
+      for (let i = 0; i < w; i += size) {
+        const group = document.createElement('span');
+        const net = Math.max(0, Math.min(size, s.prefix - i));
+        if (net) {
+          const a = document.createElement('span');
+          a.className = 'bits__net';
+          a.textContent = bits.slice(i, i + net);
+          group.append(a);
+        }
+        if (net < size) {
+          const b = document.createElement('span');
+          b.className = 'bits__host';
+          b.textContent = bits.slice(i + net, i + size);
+          group.append(b);
+        }
+        wrap.append(group);
+      }
+      const host = w - s.prefix;
+      $('legend-net').textContent = `Network: ${s.prefix} ${s.prefix === 1 ? 'bit' : 'bits'}`;
+      $('legend-host').textContent = `Host: ${host} ${host === 1 ? 'bit' : 'bits'}`;
+      const addr = fmt(s.family, s.addr);
+      $('binary-text').textContent = s.prefix === 0 ? `All ${w} bits of ${addr} are the host part.`
+        : host === 0 ? `All ${w} bits of ${addr} are the network part.`
+        : `The first ${s.prefix} of the ${w} bits of ${addr} are the network part and the last ${host} are the host part.`;
+    }
+
+    function defaultSplit(s) {
+      if (s.family === 4) return Math.min(s.prefix + 2, 32);
+      const nice = [64, 56, 48].find((p) => p > s.prefix && p - s.prefix <= 16);
+      return nice || Math.min(s.prefix + 4, 128);
+    }
+
+    function listItems(s, limit) {
+      if (s.kind === 'range') return { items: s.blocks.slice(0, limit), total: BigInt(s.blocks.length) };
+      const sp = Number($('split').value);
+      const total = 1n << BigInt(sp - s.prefix);
+      const step = blockSize(s.family, sp);
+      const n = Number(total < BigInt(limit) ? total : BigInt(limit));
+      const items = [];
+      for (let i = 0; i < n; i++) items.push({ network: s.network + BigInt(i) * step, prefix: sp });
+      return { items, total };
+    }
+
+    function renderList(s) {
+      const panel = $('list-panel');
+      const w = WIDTH[s.family];
+      panel.hidden = s.kind === 'block' && s.prefix === w;
+      $('list-note').textContent = '';
+      if (panel.hidden) return;
+      const isRange = s.kind === 'range';
+      $('list-title').textContent = isRange ? 'CIDR blocks for this range' : 'Split into subnets';
+      $('split-label').hidden = isRange;
+      $('list-wrap').setAttribute('aria-label', isRange ? 'List of CIDR blocks' : 'List of subnets');
+      if (!isRange) {
+        const select = $('split');
+        const wanted = splitChoice && splitChoice.family === s.family && splitChoice.prefix > s.prefix ? splitChoice.prefix : defaultSplit(s);
+        select.textContent = '';
+        for (let p = s.prefix + 1; p <= w; p++) {
+          const n = 1n << BigInt(p - s.prefix);
+          select.append(new Option(`/${p} · ${amount(n)} subnets`, String(p), false, p === wanted));
+        }
+        select.value = String(wanted);
+      }
+      const { items, total } = listItems(s, LIST_LIMIT);
+      const list = $('subnets');
+      list.textContent = '';
+      items.forEach((b) => {
+        const li = document.createElement('li');
+        li.className = 'subnet';
+        const code = document.createElement('code');
+        code.className = 'subnet__cidr';
+        code.textContent = cidr(s.family, b.network, b.prefix);
+        const range = document.createElement('span');
+        range.className = 'subnet__range';
+        range.textContent = describeBlock(s.family, b.network, b.prefix);
+        li.append(code, range);
+        list.append(li);
+      });
+      $('list-wrap').scrollTop = 0;
+      if (isRange) $('list-summary').textContent = `${total} ${plural(total, 'block', 'blocks')}, in address order.`;
+      else {
+        const each = blockSize(s.family, Number($('split').value));
+        const size = each === 1n ? 'each a single address' : `each with ${amount(each)} addresses`;
+        $('list-summary').textContent = total <= BigInt(LIST_LIMIT) ? `All ${amount(total)} subnets, ${size}.` : `The first ${LIST_LIMIT} of ${amount(total)} subnets, ${size}.`;
+      }
+    }
+
+    function verdict(state, lead, rest) {
+      const out = $('check-result');
+      out.dataset.state = state;
+      out.textContent = '';
+      if (lead) {
+        const strong = document.createElement('strong');
+        strong.textContent = lead;
+        out.append(strong, ` ${rest}`);
+      } else {
+        out.textContent = rest;
+      }
+    }
+
+    function renderCheck() {
+      const text = $('check').value.trim();
+      const s = current;
+      $('check').placeholder = s ? (s.family === 4 ? 'e.g. 192.168.1.77' : 'e.g. 2001:db8::42') : '';
+      if (!text || !s) { verdict('', '', ''); $('check').removeAttribute('aria-invalid'); return; }
+      let c;
+      try { c = parseInput(text); } catch (e) {
+        if (!(e instanceof Bad)) throw e;
+        $('check').setAttribute('aria-invalid', 'true');
+        verdict('error', '', e.message);
+        return;
+      }
+      $('check').removeAttribute('aria-invalid');
+      if (c.family !== s.family) {
+        verdict('no', 'No.', `That's an ${c.family === 4 ? 'IPv4' : 'IPv6'} address, and the one above is ${s.family === 4 ? 'IPv4' : 'IPv6'}.`);
+        return;
+      }
+      const f = s.family;
+      const main = s.kind === 'block' ? cidr(f, s.network, s.prefix) : `${fmt(f, s.start)} – ${fmt(f, s.end)}`;
+      const single = c.kind === 'block' && c.noPrefix;
+      const label = c.kind === 'range' ? `${fmt(f, c.start)} – ${fmt(f, c.end)}` : single ? fmt(f, c.addr) : cidr(f, c.network, c.prefix);
+      if (c.start >= s.start && c.end <= s.end) {
+        let extra = '';
+        if (single && s.kind === 'block' && f === 4 && s.prefix <= 30) {
+          if (c.addr === s.network) extra = ' It’s the network address, though, so it can’t be given to a device.';
+          else if (c.addr === s.end) extra = ' It’s the broadcast address, though, so it can’t be given to a device.';
+        }
+        verdict('yes', 'Yes.', `${label} is ${single ? 'in' : 'inside'} ${main}.${extra}`);
+      } else if (c.end < s.start || c.start > s.end) {
+        verdict('no', 'No.', `${label} is outside ${main}.`);
+      } else if (c.start <= s.start && c.end >= s.end) {
+        verdict('no', 'No.', `${label} is bigger than ${main} and contains all of it.`);
+      } else {
+        verdict('partly', 'Partly.', `${label} overlaps ${main} but doesn't fit inside it.`);
+      }
+    }
+
+    const PANELS = ['details-panel', 'list-panel', 'check-panel'];
+    function update() {
+      const entry = $('entry');
+      const reading = $('reading');
+      let s = null;
+      let error = '';
+      try { s = parseInput(entry.value); } catch (e) {
+        if (!(e instanceof Bad)) throw e;
+        error = e.message;
+      }
+      if (!s) {
+        if (error) entry.setAttribute('aria-invalid', 'true');
+        else entry.removeAttribute('aria-invalid');
+        reading.dataset.state = error ? 'error' : '';
+        reading.textContent = error || 'Type an IPv4 or IPv6 address, a block like 10.0.0.0/8, or a range like 10.0.0.5 - 10.0.0.20.';
+        $('prefix').disabled = true;
+        // Keep the last answer on screen, faded and out of reach, so the page doesn't jump while typing
+        PANELS.forEach((id) => { $(id).inert = true; $(id).classList.add('is-stale'); });
+        return;
+      }
+      entry.removeAttribute('aria-invalid');
+      reading.dataset.state = '';
+      if (s.kind === 'range') s.blocks = toBlocks(s.family, s.start, s.end);
+      current = s;
+      reading.textContent = readingFor(s);
+      PANELS.forEach((id) => { $(id).inert = false; $(id).classList.remove('is-stale'); });
+      $('details-panel').hidden = false;
+      $('check-panel').hidden = false;
+      renderSlider(s);
+      renderRows(s);
+      renderBinary(s);
+      renderList(s);
+      renderCheck();
+    }
+
+    // ---------- Events ----------
+    $('entry').addEventListener('input', update);
+    $('prefix').addEventListener('input', () => {
+      if (!current || current.kind !== 'block') return;
+      $('entry').value = `${current.addrText}/${$('prefix').value}`;
+      update();
+    });
+    $('split').addEventListener('change', () => {
+      if (!current || current.kind !== 'block') return;
+      splitChoice = { family: current.family, prefix: Number($('split').value) };
+      renderList(current);
+    });
+    $('copy-list').addEventListener('click', async () => {
+      if (!current) return;
+      const { items, total } = listItems(current, COPY_LIMIT);
+      const lines = items.map((b) => cidr(current.family, b.network, b.prefix));
+      try {
+        await navigator.clipboard.writeText(`${lines.join('\n')}\n`);
+        $('list-note').textContent = BigInt(lines.length) < total
+          ? `Copied the first ${count(BigInt(lines.length))} of ${amount(total)}, one per line.`
+          : `Copied ${count(BigInt(lines.length))} ${lines.length === 1 ? 'block' : 'blocks'}, one per line.`;
+      } catch {
+        $('list-note').textContent = 'Couldn’t copy the list. Your browser may have blocked the clipboard.';
+      }
+    });
+    $('check').addEventListener('input', renderCheck);
+    document.querySelectorAll('[data-example]').forEach((b) => b.addEventListener('click', () => {
+      $('entry').value = b.dataset.example;
+      update();
+    }));
+
+    // ---------- Start ----------
+    const linked = new URLSearchParams(location.search).get('ip');
+    $('entry').value = linked ? linked.slice(0, 200) : '192.168.1.10/24';
+    update();
+  })();
+  </script>
+</body>
+</html>
