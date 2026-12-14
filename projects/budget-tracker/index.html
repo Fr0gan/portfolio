@@ -202,8 +202,9 @@
               <button type="button" data-type="income" aria-pressed="false">Income</button>
             </div>
             <label class="form-field">Description
-              <input id="f-desc" type="text" maxlength="60" placeholder="e.g. Groceries" autocomplete="off" />
+              <input id="f-desc" type="text" maxlength="60" placeholder="e.g. Groceries" autocomplete="off" list="desc-suggestions" />
             </label>
+            <datalist id="desc-suggestions"></datalist>
             <div class="form-row">
               <label class="form-field">Amount ($)
                 <input id="f-amount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" />
@@ -340,6 +341,25 @@
     function fillCategories() {
       const list = entryType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
       fCategory.innerHTML = list.map((c) => `<option>${c}</option>`).join('');
+      autoFilled = null;
+      fillSuggestions();
+    }
+
+    let autoFilled = null; // { before, value } while the category came from a past description
+    const sameDesc = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    const latestFirst = () => state.transactions.filter((t) => t.type === entryType).sort((a, b) => b.date.localeCompare(a.date));
+    function fillSuggestions() {
+      const seen = new Set();
+      const list = $('desc-suggestions');
+      list.textContent = '';
+      latestFirst().forEach((t) => {
+        const key = t.desc.trim().toLowerCase();
+        if (seen.has(key) || seen.size >= 50) return;
+        seen.add(key);
+        const option = document.createElement('option');
+        option.value = t.desc;
+        list.append(option);
+      });
     }
     function fillFilter() {
       const options = ['<option value="">All categories</option>']
@@ -368,6 +388,7 @@
 
       renderBudgets(items);
       renderTransactions(items);
+      fillSuggestions();
     }
 
     function renderBudgets(items) {
@@ -544,6 +565,7 @@
 
     function endEdit() {
       editingId = null;
+      autoFilled = null;
       $('form-title').textContent = 'Add a transaction';
       $('submit').textContent = 'Add transaction';
       $('cancel-edit').hidden = true;
@@ -568,6 +590,31 @@
     form.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && editingId) $('cancel-edit').click();
     });
+
+    // If the description then stops matching, the category goes back to what it was
+    fDesc.addEventListener('input', () => {
+      if (editingId) return;
+      const match = fDesc.value.trim() && latestFirst().find((t) => sameDesc(t.desc, fDesc.value));
+      if (match && [...fCategory.options].some((o) => o.value === match.category)) {
+        if (!autoFilled || fCategory.value !== autoFilled.value) autoFilled = { before: fCategory.value };
+        fCategory.value = match.category;
+        autoFilled.value = match.category;
+      } else if (autoFilled) {
+        if (fCategory.value === autoFilled.value) fCategory.value = autoFilled.before;
+        autoFilled = null;
+      }
+    });
+
+    // Moving to another month moves the date field with it, so a missed transaction lands in the month on screen
+    function followMonth() {
+      if (editingId || fDate.value.slice(0, 7) === viewMonth) return;
+      const today = todayISO();
+      if (today.startsWith(viewMonth)) { fDate.value = today; return; }
+      const [y, m] = viewMonth.split('-').map(Number);
+      const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      const day = Math.min(Number((fDate.value || today).slice(8, 10)) || 1, lastDay);
+      fDate.value = `${viewMonth}-${pad(day)}`;
+    }
 
     /* ---------- Events ---------- */
     typeButtons.forEach((button) => {
@@ -605,8 +652,8 @@
       fDesc.focus();
     });
 
-    $('prev-month').addEventListener('click', () => { viewMonth = shiftMonth(viewMonth, -1); render(); });
-    $('next-month').addEventListener('click', () => { viewMonth = shiftMonth(viewMonth, 1); render(); });
+    $('prev-month').addEventListener('click', () => { viewMonth = shiftMonth(viewMonth, -1); followMonth(); render(); });
+    $('next-month').addEventListener('click', () => { viewMonth = shiftMonth(viewMonth, 1); followMonth(); render(); });
     filterSelect.addEventListener('change', () => { filter = filterSelect.value; render(); });
 
     $('clear-sample').addEventListener('click', () => {
