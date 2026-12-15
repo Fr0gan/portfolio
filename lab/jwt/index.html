@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Use the light/dark choice saved on the homepage -->
+  <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+  <title>JWT Decoder | Logan Loftus</title>
+  <meta name="description" content="Decode a JSON Web Token in your browser: read its header and claims, see when it expires, and check its signature with a secret, public key, certificate or JWKS." />
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../projects/projects.css" />
+  <style>
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .panel__title { font-family: var(--font-head); font-size: 1.1rem; }
+    .panel__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+    .panel__head .btn { padding: 5px 12px; font-size: 0.85rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .field, .token {
+      width: 100%;
+      padding: 10px 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+    }
+    .token { min-height: 7.5rem; resize: vertical; word-break: break-all; }
+    .field--key { min-height: 8rem; resize: vertical; word-break: break-all; }
+    .field:focus, .token:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .token[aria-invalid="true"] { border-color: var(--danger); }
+    .reading { color: var(--muted); font-size: 0.92rem; }
+    .reading[data-state="error"] { color: var(--danger); }
+
+    .validity {
+      padding: 12px 16px;
+      border: 1px solid var(--border);
+      border-left-width: 4px;
+      border-radius: 10px;
+      background: var(--surface);
+      overflow-wrap: anywhere;
+    }
+    .validity strong { font-weight: 600; }
+    .validity[data-state="ok"] { border-left-color: var(--success); }
+    .validity[data-state="ok"] strong { color: var(--success); }
+    .validity[data-state="expired"] { border-left-color: var(--danger); }
+    .validity[data-state="expired"] strong { color: var(--danger); }
+    .validity[data-state="early"], .validity[data-state="open"] { border-left-color: var(--warning); }
+    .validity[data-state="early"] strong, .validity[data-state="open"] strong { color: var(--warning); }
+
+    .claims { display: grid; list-style: none; }
+    .claim {
+      display: grid;
+      grid-template-columns: 11rem minmax(0, 1fr);
+      gap: 4px 14px;
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
+    }
+    .claim:first-child { border-top: 0; padding-top: 0; }
+    .claim__name { color: var(--muted); font-size: 0.9rem; }
+    .claim__name code { display: block; color: var(--muted); font-family: var(--font-mono); font-size: 0.78rem; }
+    .claim__value { min-width: 0; overflow-wrap: anywhere; }
+    .claim__value .mono { font-family: var(--font-mono); font-size: 0.9rem; }
+    .claim__when { display: block; color: var(--muted); font-size: 0.86rem; }
+
+    .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+    .split.is-single { grid-template-columns: minmax(0, 1fr); }
+    .json {
+      max-height: 26rem;
+      overflow: auto;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface-2);
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .json:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .note { min-height: 1.4em; color: var(--muted); font-size: 0.88rem; }
+    /* Takes no room until something is copied, without leaving the page (so screen readers still hear it) */
+    #copy-note { min-height: 0; margin: -8px 0; }
+
+    .sig-alg { color: var(--muted); font-size: 0.92rem; }
+    .sig-alg code { color: var(--text); font-family: var(--font-mono); }
+    .group { display: grid; gap: 6px; color: var(--muted); font-size: 0.88rem; font-weight: 500; }
+    .check { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.9rem; }
+    .check input { width: 1.05rem; height: 1.05rem; accent-color: var(--accent); }
+    .checks { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+    .verdict { min-height: 1.5em; font-size: 0.98rem; overflow-wrap: anywhere; }
+    .verdict strong { font-weight: 600; }
+    .verdict[data-state="verified"] strong { color: var(--success); }
+    .verdict[data-state="invalid"] strong, .verdict[data-state="error"] strong { color: var(--danger); }
+    .verdict[data-state="error"] { color: var(--danger); }
+
+    .warnings { display: grid; gap: 8px; padding-left: 1.2em; }
+    .warnings li { overflow-wrap: anywhere; }
+    .warnings li::marker { color: var(--warning); }
+
+    @media (max-width: 760px) {
+      .split { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 560px) {
+      .claim { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="../../index.html">← Back to portfolio</a>
+    <span class="topbar__title">Lab · JWT Decoder</span>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>JWT Decoder</h1>
+      <p>Paste a JSON Web Token to read its header and claims, see when it was issued and when it expires, and check its signature with the secret or public key. Everything happens in your browser, so tokens and keys are never sent or saved.</p>
+    </div>
+
+    <div class="stack">
+      <section class="panel" aria-labelledby="token-title">
+        <div class="panel__head">
+          <h2 class="panel__title" id="token-title"><label for="token">Token</label></h2>
+          <div class="actions">
+            <button class="btn" id="example" type="button">Load an example</button>
+            <button class="btn" id="clear" type="button">Clear</button>
+          </div>
+        </div>
+        <textarea class="token" id="token" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="eyJhbGciOi…" aria-describedby="reading"></textarea>
+        <p class="reading" id="reading" role="status"></p>
+      </section>
+
+      <div class="validity" id="validity" role="status" hidden></div>
+
+      <section class="panel" id="claims-panel" aria-labelledby="claims-title" hidden>
+        <h2 class="panel__title" id="claims-title">Claims</h2>
+        <ul class="claims" id="claims"></ul>
+      </section>
+
+      <div class="split" id="json-split" hidden>
+        <section class="panel" aria-labelledby="header-title">
+          <div class="panel__head">
+            <h2 class="panel__title" id="header-title">Header</h2>
+            <button class="btn" type="button" data-copy="header-json" aria-label="Copy header JSON">Copy</button>
+          </div>
+          <pre class="json" id="header-json" tabindex="0"></pre>
+        </section>
+        <section class="panel" id="payload-panel" aria-labelledby="payload-title">
+          <div class="panel__head">
+            <h2 class="panel__title" id="payload-title">Payload</h2>
+            <button class="btn" type="button" data-copy="payload-json" aria-label="Copy payload JSON">Copy</button>
+          </div>
+          <pre class="json" id="payload-json" tabindex="0"></pre>
+        </section>
+      </div>
+      <p class="note" id="copy-note" role="status"></p>
+
+      <section class="panel" id="sig-panel" aria-labelledby="sig-title" hidden>
+        <h2 class="panel__title" id="sig-title">Signature</h2>
+        <p class="sig-alg" id="sig-alg"></p>
+        <div class="group" id="secret-group" hidden>
+          <label for="secret">Secret</label>
+          <input class="field" id="secret" type="password" spellcheck="false" autocomplete="off" autocapitalize="off" />
+          <div class="checks">
+            <label class="check"><input type="checkbox" id="secret-show" /> Show secret</label>
+            <label class="check"><input type="checkbox" id="secret-b64" /> Secret is Base64 encoded</label>
+          </div>
+        </div>
+        <div class="group" id="key-group" hidden>
+          <label for="pubkey">Public key</label>
+          <textarea class="field field--key" id="pubkey" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="key-hint" placeholder="-----BEGIN PUBLIC KEY-----"></textarea>
+          <span class="sig-alg" id="key-hint">A PEM public key or certificate, a JWK, or a JWKS. With a JWKS, the key with the token's key ID is used.</span>
+        </div>
+        <p class="verdict" id="sig-result" role="status"></p>
+      </section>
+
+      <section class="panel" id="warn-panel" aria-labelledby="warn-title" hidden>
+        <h2 class="panel__title" id="warn-title">Worth checking</h2>
+        <ul class="warnings" id="warnings"></ul>
+      </section>
+    </div>
+
+    <p class="footnote">A Lab experiment, written in plain JavaScript. Signatures are checked with the browser's Web Crypto API for HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512 and EdDSA (Ed25519). Reading a token doesn't prove it's genuine: only a signature that checks out with a key you trust does. Times use your computer's clock and time zone. Nothing you paste is sent anywhere or saved, but treat real tokens and secrets like passwords all the same. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/jwt" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+  </main>
+
+  <script>
+  (() => {
+    const $ = (id) => document.getElementById(id);
+    const encoder = new TextEncoder();
+    const utf8 = new TextDecoder('utf-8', { fatal: true });
+    class Bad extends Error {}
+
+    // ---------- Algorithms (RFC 7518, RFC 8037) ----------
+    const ALGS = {
+      HS256: { kind: 'hmac', hash: 'SHA-256', bytes: 32, about: 'HMAC with SHA-256' },
+      HS384: { kind: 'hmac', hash: 'SHA-384', bytes: 48, about: 'HMAC with SHA-384' },
+      HS512: { kind: 'hmac', hash: 'SHA-512', bytes: 64, about: 'HMAC with SHA-512' },
+      RS256: { kind: 'rsa', name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256', about: 'RSA PKCS #1 v1.5 with SHA-256' },
+      RS384: { kind: 'rsa', name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-384', about: 'RSA PKCS #1 v1.5 with SHA-384' },
+      RS512: { kind: 'rsa', name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-512', about: 'RSA PKCS #1 v1.5 with SHA-512' },
+      PS256: { kind: 'rsa', name: 'RSA-PSS', hash: 'SHA-256', salt: 32, about: 'RSA-PSS with SHA-256' },
+      PS384: { kind: 'rsa', name: 'RSA-PSS', hash: 'SHA-384', salt: 48, about: 'RSA-PSS with SHA-384' },
+      PS512: { kind: 'rsa', name: 'RSA-PSS', hash: 'SHA-512', salt: 64, about: 'RSA-PSS with SHA-512' },
+      ES256: { kind: 'ec', curve: 'P-256', hash: 'SHA-256', size: 32, about: 'ECDSA on P-256 with SHA-256' },
+      ES384: { kind: 'ec', curve: 'P-384', hash: 'SHA-384', size: 48, about: 'ECDSA on P-384 with SHA-384' },
+      ES512: { kind: 'ec', curve: 'P-521', hash: 'SHA-512', size: 66, about: 'ECDSA on P-521 with SHA-512' },
+      EdDSA: { kind: 'okp', about: 'EdDSA with Ed25519' },
+      Ed25519: { kind: 'okp', about: 'EdDSA with Ed25519' },
+    };
+    const importParams = (spec) => (spec.kind === 'rsa' ? { name: spec.name, hash: spec.hash }
+      : spec.kind === 'ec' ? { name: 'ECDSA', namedCurve: spec.curve }
+      : { name: 'Ed25519' });
+    const verifyParams = (spec) => (spec.kind === 'hmac' ? { name: 'HMAC' }
+      : spec.kind === 'rsa' ? (spec.salt ? { name: 'RSA-PSS', saltLength: spec.salt } : { name: spec.name })
+      : spec.kind === 'ec' ? { name: 'ECDSA', hash: spec.hash }
+      : { name: 'Ed25519' });
+
+    // ---------- Base64 ----------
+    function fromB64(text, what, url = true) {
+      let s = text.replace(/\s+/g, '').replace(/=+$/, '');
+      if (!(url ? /^[A-Za-z0-9_-]*$/ : /^[A-Za-z0-9+/_-]*$/).test(s)) throw new Bad(`The ${what} has characters that aren’t allowed in Base64${url ? 'URL' : ''}.`);
+      s = s.replace(/-/g, '+').replace(/_/g, '/');
+      if (s.length % 4 === 1) throw new Bad(`The ${what} is the wrong length for Base64${url ? 'URL' : ''}, so part of it may be missing.`);
+      const bin = atob(s + '='.repeat((4 - (s.length % 4)) % 4));
+      return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    }
+    const toB64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+    // ---------- Parsing ----------
+    function cleanToken(raw) {
+      return raw.trim()
+        .replace(/^authorization\s*:\s*/i, '')
+        .replace(/^bearer\s+/i, '')
+        .replace(/^["'`]+|["'`]+$/g, '')
+        .replace(/\s+/g, '');
+    }
+    function readJson(segment, what) {
+      const bytes = fromB64(segment, what);
+      let text;
+      try { text = utf8.decode(bytes); } catch { throw new Bad(`The ${what} isn’t UTF-8 text.`); }
+      try { return { text, json: JSON.parse(text), ok: true }; } catch { return { text, json: undefined, ok: false }; }
+    }
+    function parseToken(raw) {
+      const token = cleanToken(raw);
+      if (!token) return null;
+      const parts = token.split('.');
+      if (parts.length !== 3 && parts.length !== 5) {
+        if (parts.length === 1) throw new Bad('This doesn’t look like a JWT. A JWT has three parts separated by dots, like xxxxx.yyyyy.zzzzz.');
+        throw new Bad(`A JWT has three parts separated by dots, but this has ${parts.length}.${parts.length === 2 ? ' The signature may be missing; an unsigned token still ends with a dot.' : ''}`);
+      }
+      const head = readJson(parts[0], 'header');
+      if (!head.ok || !head.json || typeof head.json !== 'object' || Array.isArray(head.json)) throw new Bad('The header isn’t a JSON object, so this isn’t a JWT.');
+      if (parts.length === 5) return { kind: 'jwe', token, parts, header: head.json };
+      const body = readJson(parts[1], 'payload');
+      const signature = fromB64(parts[2], 'signature');
+      return { kind: 'jws', token, parts, header: head.json, payload: body.json, payloadText: body.text, payloadIsJson: body.ok, signature };
+    }
+
+    // ---------- Times ----------
+    const dateFormat = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
+    const TIME_CLAIMS = ['exp', 'nbf', 'iat', 'auth_time'];
+    const isTime = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) * 1000 <= 8.64e15;
+    function span(seconds) {
+      const s = Math.abs(seconds);
+      if (s < 60) return 'less than a minute';
+      for (const [unit, size] of [['year', 31557600], ['month', 2629800], ['day', 86400], ['hour', 3600], ['minute', 60]]) {
+        if (s >= size) {
+          const n = Math.floor(s / size);
+          return `${n} ${unit}${n === 1 ? '' : 's'}`;
+        }
+      }
+      return '';
+    }
+    const when = (seconds, now) => (seconds > now ? `in ${span(seconds - now)}` : `${span(now - seconds)} ago`);
+    const nowSeconds = () => Date.now() / 1000;
+
+    function validity(t) {
+      const p = t.payload;
+      if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+      const now = nowSeconds();
+      const exp = isTime(p.exp) ? p.exp : null;
+      const nbf = isTime(p.nbf) ? p.nbf : null;
+      if (exp !== null && now >= exp) return { state: 'expired', lead: 'Expired', rest: `${span(now - exp)} ago, on ${dateFormat.format(exp * 1000)}.` };
+      if (nbf !== null && now < nbf) return { state: 'early', lead: 'Not valid yet.', rest: `It becomes valid in ${span(nbf - now)}, on ${dateFormat.format(nbf * 1000)}.` };
+      if (exp !== null) return { state: 'ok', lead: 'Not expired.', rest: `It expires in ${span(exp - now)}, on ${dateFormat.format(exp * 1000)}.` };
+      return { state: 'open', lead: 'No expiry time.', rest: 'This token has no exp claim, so it doesn’t expire on its own.' };
+    }
+
+    // ---------- Claims ----------
+    const CLAIMS = [
+      ['iss', 'Issuer'], ['sub', 'Subject'], ['aud', 'Audience'], ['exp', 'Expires'], ['nbf', 'Not before'], ['iat', 'Issued at'],
+      ['auth_time', 'Signed in at'], ['jti', 'Token ID'], ['azp', 'Authorized party'], ['scope', 'Scopes'], ['scp', 'Scopes'],
+      ['sid', 'Session ID'], ['nonce', 'Nonce'],
+    ];
+    function valueText(v) {
+      if (Array.isArray(v) && v.every((x) => typeof x !== 'object' || x === null)) return v.join(', ');
+      if (typeof v === 'object' && v !== null) return JSON.stringify(v);
+      return String(v);
+    }
+    function renderClaims(t) {
+      const list = $('claims');
+      list.textContent = '';
+      const p = t.payload;
+      const rows = p && typeof p === 'object' && !Array.isArray(p) ? CLAIMS.filter(([k]) => k in p) : [];
+      $('claims-panel').hidden = rows.length === 0;
+      const now = nowSeconds();
+      rows.forEach(([key, label]) => {
+        const li = document.createElement('li');
+        li.className = 'claim';
+        const name = document.createElement('span');
+        name.className = 'claim__name';
+        const code = document.createElement('code');
+        code.textContent = key;
+        name.append(label, code);
+        const value = document.createElement('span');
+        value.className = 'claim__value';
+        const v = p[key];
+        if (TIME_CLAIMS.includes(key) && isTime(v)) {
+          value.append(dateFormat.format(v * 1000));
+          const sub = document.createElement('span');
+          sub.className = 'claim__when';
+          sub.dataset.at = String(v);
+          sub.textContent = `${when(v, now)} · ${v}`;
+          value.append(sub);
+        } else {
+          const text = document.createElement('span');
+          text.className = 'mono';
+          text.textContent = valueText(v);
+          value.append(text);
+        }
+        li.append(name, value);
+        list.append(li);
+      });
+      if (isTime(p?.exp) && isTime(p?.iat) && p.exp > p.iat) {
+        const li = document.createElement('li');
+        li.className = 'claim';
+        const name = document.createElement('span');
+        name.className = 'claim__name';
+        name.textContent = 'Lifetime';
+        const value = document.createElement('span');
+        value.className = 'claim__value';
+        value.textContent = `${span(p.exp - p.iat)} from issue to expiry`;
+        li.append(name, value);
+        list.append(li);
+      }
+    }
+
+    // ---------- Warnings ----------
+    function warningsFor(t) {
+      const out = [];
+      const h = t.header;
+      if (t.kind === 'jws' && String(h.alg).toLowerCase() === 'none') out.push('The header says alg: none, so the token isn’t signed. Anyone can make or change one like it; servers should never accept it.');
+      if (t.kind === 'jws' && h.alg && !ALGS[h.alg] && String(h.alg).toLowerCase() !== 'none') out.push(`The algorithm ${h.alg} isn’t one this page can check.`);
+      if (h.jku || h.x5u) out.push(`The header points to a key URL (${h.jku ? 'jku' : 'x5u'}). Only fetch keys from issuers you already trust, or anyone can sign tokens with their own key.`);
+      if (h.jwk) out.push('The header carries its own key (jwk). A token can’t vouch for itself, so check it with a key you got some other way.');
+      if (Array.isArray(h.crit) && h.crit.length) out.push(`The header lists critical extensions (${h.crit.join(', ')}). Libraries that don’t understand them must reject the token.`);
+      const p = t.payload;
+      if (t.kind === 'jws' && p && typeof p === 'object' && !Array.isArray(p)) {
+        if (!('exp' in p)) out.push('There’s no exp claim, so this token never expires unless the server keeps its own limit.');
+        TIME_CLAIMS.forEach((k) => {
+          if (!(k in p)) return;
+          if (typeof p[k] !== 'number') out.push(`${k} should be a number of seconds since 1970, but it’s ${JSON.stringify(p[k])}.`);
+          else if (p[k] > 1e11) out.push(`${k} is ${p[k]}, which looks like milliseconds. JWT times are in seconds, so this reads as a date far in the future.`);
+        });
+        if (isTime(p.iat) && p.iat > nowSeconds() + 60) out.push('The token was issued in the future by your clock. Either your clock or the issuer’s is off.');
+      }
+      if (t.kind === 'jws' && !t.payloadIsJson) out.push('The payload isn’t JSON, so it’s shown as text and has no claims to read.');
+      return out;
+    }
+
+    // ---------- Keys ----------
+    function tlv(bytes, pos) {
+      if (pos + 2 > bytes.length) throw new Bad('The key data is cut short.');
+      let len = bytes[pos + 1];
+      let head = 2;
+      if (len & 0x80) {
+        const n = len & 0x7f;
+        if (!n || n > 4) throw new Bad('The key data isn’t valid DER.');
+        len = 0;
+        for (let i = 0; i < n; i++) len = len * 256 + bytes[pos + 2 + i];
+        head += n;
+      }
+      if (pos + head + len > bytes.length) throw new Bad('The key data is cut short.');
+      return { tag: bytes[pos], start: pos, head, end: pos + head + len };
+    }
+    function children(bytes, node) {
+      const out = [];
+      for (let p = node.start + node.head; p < node.end;) { const c = tlv(bytes, p); out.push(c); p = c.end; }
+      return out;
+    }
+    // The SubjectPublicKeyInfo inside an X.509 certificate
+    function spkiFromCert(der) {
+      const cert = tlv(der, 0);
+      if (cert.tag !== 0x30) throw new Bad('That doesn’t look like a certificate.');
+      let fields = children(der, children(der, cert)[0]);
+      if (fields[0] && fields[0].tag === 0xa0) fields = fields.slice(1);
+      const spki = fields[5];
+      if (!spki || spki.tag !== 0x30) throw new Bad('Couldn’t find the public key in this certificate.');
+      return der.slice(spki.start, spki.end);
+    }
+    const derLength = (n) => { if (n < 128) return [n]; const b = []; while (n) { b.unshift(n & 255); n = Math.floor(n / 256); } return [0x80 | b.length, ...b]; };
+    // "BEGIN RSA PUBLIC KEY" (PKCS #1) wrapped as SubjectPublicKeyInfo, which Web Crypto reads
+    function wrapPkcs1(pkcs1) {
+      const algorithm = [0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00];
+      const bits = [0x03, ...derLength(pkcs1.length + 1), 0x00, ...pkcs1];
+      return new Uint8Array([0x30, ...derLength(algorithm.length + bits.length), ...algorithm, ...bits]);
+    }
+
+    async function importSpki(der, alg, spec) {
+      try {
+        return await crypto.subtle.importKey('spki', der, importParams(spec), false, ['verify']);
+      } catch {
+        const need = spec.kind === 'rsa' ? 'an RSA public key' : spec.kind === 'ec' ? `an EC public key on curve ${spec.curve}` : 'an Ed25519 public key';
+        throw new Bad(`This key can’t check ${alg}, which needs ${need}.`);
+      }
+    }
+    const PRIVATE_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
+
+    async function keysFor(text, t, spec) {
+      const alg = t.header.alg;
+      const raw = text.trim();
+      const notes = [];
+      if (raw.startsWith('{')) {
+        let data;
+        try { data = JSON.parse(raw); } catch { throw new Bad('The key looks like JSON but isn’t valid JSON.'); }
+        let list = (Array.isArray(data.keys) ? data.keys : [data]).filter((k) => k && typeof k === 'object');
+        if (!list.length) throw new Bad('This JWKS has no keys.');
+        const kid = t.header.kid;
+        if (kid !== undefined && Array.isArray(data.keys)) {
+          const match = list.filter((k) => k.kid === kid);
+          if (match.length) list = match;
+          else notes.push(`No key has the token’s key ID (${kid}), so each key was tried.`);
+        } else if (kid !== undefined && list[0].kid !== undefined && list[0].kid !== kid) {
+          notes.push(`This key’s ID (${list[0].kid}) isn’t the one the token names (${kid}).`);
+        }
+        const keys = [];
+        let lastError = null;
+        for (const k of list) {
+          try {
+            if (k.kty === 'oct') throw new Bad('That’s a secret key (kty: oct). Use the Secret box for HS algorithms.');
+            if (PRIVATE_MEMBERS.some((m) => m in k)) notes.push('The JWK includes private key parts. Only its public part was used, but don’t paste private keys into websites.');
+            if (k.alg && k.alg !== alg) notes.push(`The key${k.kid ? ` ${k.kid}` : ''} is marked for ${k.alg}, but the token uses ${alg}.`);
+            let key;
+            if (!k.n && !k.x && Array.isArray(k.x5c) && k.x5c.length) {
+              key = await importSpki(spkiFromCert(fromB64(k.x5c[0], 'certificate', false)), alg, spec);
+            } else {
+              const pub = Object.fromEntries(Object.entries(k).filter(([m]) => !PRIVATE_MEMBERS.includes(m) && !['alg', 'use', 'key_ops', 'ext'].includes(m)));
+              try {
+                key = await crypto.subtle.importKey('jwk', pub, importParams(spec), false, ['verify']);
+              } catch {
+                throw new Bad(`The JWK${k.kid ? ` ${k.kid}` : ''} (kty: ${k.kty || 'missing'}${k.crv ? `, crv: ${k.crv}` : ''}) can’t check ${alg}.`);
+              }
+            }
+            keys.push({ key, kid: k.kid });
+          } catch (e) {
+            if (!(e instanceof Bad)) throw e;
+            lastError = e;
+          }
+        }
+        if (!keys.length) throw lastError || new Bad('None of these keys can check this token.');
+        return { keys, notes: [...new Set(notes)] };
+      }
+      const pem = raw.match(/-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END ([A-Z0-9 ]+)-----/);
+      if (pem) {
+        if (pem[1] !== pem[3]) throw new Bad('The key’s BEGIN and END lines don’t match.');
+        if (/PRIVATE KEY/.test(pem[1])) throw new Bad('That’s a private key. Paste the matching public key instead, and keep private keys out of websites, this one included.');
+        let der;
+        try { der = fromB64(pem[2], 'key', false); } catch { throw new Bad('The text between the BEGIN and END lines isn’t valid Base64.'); }
+        if (pem[1] === 'PUBLIC KEY') return { keys: [{ key: await importSpki(der, alg, spec) }], notes };
+        if (pem[1] === 'RSA PUBLIC KEY') return { keys: [{ key: await importSpki(wrapPkcs1(der), alg, spec) }], notes };
+        if (pem[1] === 'CERTIFICATE') return { keys: [{ key: await importSpki(spkiFromCert(der), alg, spec) }], notes };
+        throw new Bad(`A ${pem[1]} block isn’t a public key. Paste a PUBLIC KEY or CERTIFICATE block.`);
+      }
+      // Bare Base64 DER, as some JWKS x5c values and key tools give it
+      if (/^[A-Za-z0-9+/=\s]+$/.test(raw) && raw.replace(/\s+/g, '').length >= 40) {
+        let der = null;
+        try { der = fromB64(raw, 'key', false); } catch { /* not Base64 after all */ }
+        if (der && der[0] === 0x30) {
+          const outer = tlv(der, 0);
+          const first = children(der, outer)[0];
+          // A certificate starts with a SEQUENCE inside a SEQUENCE; a public key with its algorithm SEQUENCE
+          const isCert = first && first.tag === 0x30 && children(der, first).some((c) => c.tag === 0xa0 || c.tag === 0x02);
+          return { keys: [{ key: await importSpki(isCert ? spkiFromCert(der) : der, alg, spec) }], notes };
+        }
+      }
+      throw new Bad('Paste a PEM public key, a certificate, a JWK or a JWKS.');
+    }
+
+    // ---------- Signature ----------
+    let current = null;
+    let checkRun = 0;
+
+    function setVerdict(state, lead, rest = '') {
+      const out = $('sig-result');
+      out.dataset.state = state;
+      out.textContent = '';
+      if (lead) {
+        const strong = document.createElement('strong');
+        strong.textContent = lead;
+        out.append(strong);
+        if (rest) out.append(` ${rest}`);
+      } else {
+        out.textContent = rest;
+      }
+    }
+
+    function renderSignaturePanel(t) {
+      const panel = $('sig-panel');
+      panel.hidden = t.kind !== 'jws';
+      if (panel.hidden) return;
+      const alg = t.header.alg;
+      const spec = ALGS[alg];
+      const algLine = $('sig-alg');
+      algLine.textContent = '';
+      const code = document.createElement('code');
+      code.textContent = String(alg ?? 'missing');
+      algLine.append('Algorithm ', code, spec ? `: ${spec.about}. ${t.signature.length}-byte signature.` : '.');
+      $('secret-group').hidden = !spec || spec.kind !== 'hmac';
+      $('key-group').hidden = !spec || spec.kind === 'hmac';
+    }
+
+    async function checkSignature() {
+      const run = ++checkRun;
+      const t = current;
+      if (!t || t.kind !== 'jws') return;
+      const alg = t.header.alg;
+      const spec = ALGS[alg];
+      const done = (...args) => { if (run === checkRun) setVerdict(...args); };
+      if (alg === undefined) return done('invalid', 'No algorithm.', 'The header has no alg, so there’s nothing to check the signature against.');
+      if (String(alg).toLowerCase() === 'none') return done('invalid', 'Not signed.', 'This token uses alg: none, so anyone could have made or changed it.');
+      if (!spec) return done('error', '', `${alg} isn’t an algorithm this page can check.`);
+      const data = encoder.encode(`${t.parts[0]}.${t.parts[1]}`);
+      try {
+        let keys;
+        let notes = [];
+        if (spec.kind === 'hmac') {
+          const secret = $('secret').value;
+          if (!secret) return done('', '', 'Enter the secret to check the signature.');
+          let bytes;
+          if ($('secret-b64').checked) {
+            try { bytes = fromB64(secret, 'secret', false); } catch { throw new Bad('The secret isn’t valid Base64. Untick “Secret is Base64 encoded” if it’s plain text.'); }
+            if (!bytes.length) throw new Bad('The secret is empty once decoded.');
+          } else {
+            bytes = encoder.encode(secret);
+          }
+          if (bytes.length < spec.bytes) notes.push(`The secret is ${bytes.length} ${bytes.length === 1 ? 'byte' : 'bytes'}. ${alg} needs at least ${spec.bytes} (RFC 7518), so a short secret like this can be guessed.`);
+          keys = [{ key: await crypto.subtle.importKey('raw', bytes, { name: 'HMAC', hash: spec.hash }, false, ['verify']) }];
+        } else {
+          const text = $('pubkey').value;
+          if (!text.trim()) return done('', '', `Paste the public key to check the ${alg} signature.`);
+          ({ keys, notes } = await keysFor(text, t, spec));
+          if (spec.kind === 'ec' && t.signature.length !== spec.size * 2) {
+            throw new Bad(t.signature[0] === 0x30
+              ? `The signature is DER-encoded (${t.signature.length} bytes). JWTs use the raw ${spec.size * 2}-byte form, so most libraries will reject it.`
+              : `An ${alg} signature is ${spec.size * 2} bytes, but this one is ${t.signature.length}.`);
+          }
+        }
+        for (const k of keys) {
+          if (await crypto.subtle.verify(verifyParams(spec), k.key, t.signature, data)) {
+            const which = k.kid !== undefined ? ` Checked with key ${k.kid}.` : '';
+            return done('verified', 'Signature verified.', `This token was signed with this ${spec.kind === 'hmac' ? 'secret' : 'key'} and hasn’t been changed since.${which}${notes.length ? ` ${notes.join(' ')}` : ''}`);
+          }
+        }
+        return done('invalid', 'Signature doesn’t match.', `Either the token was changed after it was signed, or it was signed with a different ${spec.kind === 'hmac' ? 'secret' : 'key'}.${notes.length ? ` ${notes.join(' ')}` : ''}`);
+      } catch (e) {
+        if (!(e instanceof Bad)) {
+          if (spec.kind === 'okp') return done('error', '', 'This browser can’t check Ed25519 signatures yet.');
+          return done('error', '', `Couldn’t check the signature: ${e.message || e}`);
+        }
+        return done('error', '', e.message);
+      }
+    }
+    let checkTimer = 0;
+    const scheduleCheck = () => { clearTimeout(checkTimer); checkTimer = setTimeout(checkSignature, 120); };
+
+    // ---------- Rendering ----------
+    const pretty = (v) => JSON.stringify(v, null, 2);
+    function renderValidity(t) {
+      const box = $('validity');
+      const v = t.kind === 'jws' ? validity(t) : null;
+      box.hidden = !v;
+      if (!v) return;
+      if (box.dataset.state === v.state && box.dataset.text === v.rest) return;
+      box.dataset.state = v.state;
+      box.dataset.text = v.rest;
+      box.textContent = '';
+      const strong = document.createElement('strong');
+      strong.textContent = v.lead;
+      box.append(strong, ` ${v.rest}`);
+    }
+
+    function hideAll() {
+      ['validity', 'claims-panel', 'json-split', 'sig-panel', 'warn-panel'].forEach((id) => { $(id).hidden = true; });
+      $('copy-note').textContent = '';
+      $('validity').dataset.state = '';
+      current = null;
+      checkRun++;
+    }
+
+    function update() {
+      const input = $('token');
+      const reading = $('reading');
+      let t = null;
+      try { t = parseToken(input.value); } catch (e) {
+        if (!(e instanceof Bad)) throw e;
+        hideAll();
+        input.setAttribute('aria-invalid', 'true');
+        reading.dataset.state = 'error';
+        reading.textContent = e.message;
+        return;
+      }
+      input.removeAttribute('aria-invalid');
+      reading.dataset.state = '';
+      if (!t) {
+        hideAll();
+        reading.textContent = 'Paste a token. A “Bearer ” prefix, quotes and line breaks are fine.';
+        return;
+      }
+      current = t;
+      const alg = t.header.alg;
+      const enc = t.header.enc;
+      reading.textContent = t.kind === 'jwe'
+        ? `An encrypted token (JWE) using ${alg ?? 'an unknown algorithm'}${enc ? ` and ${enc}` : ''}. Only its header can be read; the rest needs the recipient’s private key.`
+        : `A signed token (JWS) using ${alg ?? 'no algorithm'}, ${t.token.length.toLocaleString('en-US')} characters long.`;
+      renderValidity(t);
+      if (t.kind === 'jws') renderClaims(t);
+      else $('claims-panel').hidden = true;
+      $('json-split').hidden = false;
+      $('header-json').textContent = pretty(t.header);
+      $('payload-panel').hidden = t.kind !== 'jws';
+      $('json-split').classList.toggle('is-single', t.kind !== 'jws');
+      if (t.kind === 'jws') $('payload-json').textContent = t.payloadIsJson ? pretty(t.payload) : t.payloadText;
+      $('copy-note').textContent = '';
+      const warnings = warningsFor(t);
+      $('warn-panel').hidden = !warnings.length;
+      $('warnings').textContent = '';
+      warnings.forEach((w) => { const li = document.createElement('li'); li.textContent = w; $('warnings').append(li); });
+      renderSignaturePanel(t);
+      if (t.kind === 'jws') { setVerdict('', '', ''); scheduleCheck(); }
+    }
+
+    // Keep "expires in" and relative times current while the page is open
+    setInterval(() => {
+      if (!current || current.kind !== 'jws') return;
+      renderValidity(current);
+      const now = nowSeconds();
+      document.querySelectorAll('[data-at]').forEach((el) => {
+        const at = Number(el.dataset.at);
+        const text = `${when(at, now)} · ${el.dataset.at}`;
+        if (el.textContent !== text) el.textContent = text;
+      });
+    }, 1000);
+
+    // ---------- Events ----------
+    $('token').addEventListener('input', update);
+    ['secret', 'pubkey'].forEach((id) => $(id).addEventListener('input', scheduleCheck));
+    $('secret-b64').addEventListener('change', scheduleCheck);
+    $('secret-show').addEventListener('change', () => { $('secret').type = $('secret-show').checked ? 'text' : 'password'; });
+    document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+      const text = $(b.dataset.copy).textContent;
+      const what = b.dataset.copy === 'header-json' ? 'header' : 'payload';
+      try {
+        await navigator.clipboard.writeText(text);
+        $('copy-note').textContent = `Copied the ${what}.`;
+      } catch {
+        $('copy-note').textContent = `Couldn’t copy the ${what}. Select it and copy it instead.`;
+      }
+    }));
+    $('clear').addEventListener('click', () => {
+      $('token').value = '';
+      $('secret').value = '';
+      $('pubkey').value = '';
+      update();
+      $('token').focus();
+    });
+    // An example signed here and now, so its times are current
+    $('example').addEventListener('click', async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const secret = 'lab-example-secret-not-for-real-use-2026';
+      const header = { alg: 'HS256', typ: 'JWT' };
+      const payload = { iss: 'https://auth.example.com', sub: 'user-1024', aud: 'portfolio-lab', name: 'Ada Lovelace', scope: 'read:reports write:notes', iat: now, exp: now + 3600 };
+      const part = (o) => toB64url(encoder.encode(JSON.stringify(o)));
+      const input = `${part(header)}.${part(payload)}`;
+      const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(input)));
+      $('token').value = `${input}.${toB64url(sig)}`;
+      $('secret').value = secret;
+      $('secret-b64').checked = false;
+      update();
+    });
+
+    update();
+  })();
+  </script>
+</body>
+</html>
