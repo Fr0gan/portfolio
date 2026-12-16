@@ -152,7 +152,7 @@
       <p class="note" id="note" role="status"></p>
     </section>
 
-    <p class="footnote">A Lab experiment, written in plain JavaScript. The CSV reader follows RFC 4180: fields in double quotes can hold separators, line breaks and doubled quotes. Numbers with leading zeros, such as ZIP codes, stay as text so they aren't changed. When JSON objects have different keys, every key gets a column, and nested values are written as JSON inside the cell. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/csv-json" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+    <p class="footnote">A Lab experiment, written in plain JavaScript. The CSV reader follows RFC 4180: fields in double quotes can hold separators, line breaks and doubled quotes. A <code>sep=</code> line at the top, which Excel uses to name the separator, is read and left out. Numbers with leading zeros, such as ZIP codes, stay as text so they aren't changed. When JSON objects have different keys, every key gets a column, and nested values are written as JSON inside the cell. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/csv-json" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
   </main>
 
   <script>
@@ -193,12 +193,15 @@
       return best[1] ? best[0] : ',';
     }
 
-    function parseCsv(text, delimiter) {
+    // Returns the rows and the line each one starts on, so messages can point at the file
+    function parseCsv(text, delimiter, firstLine = 1) {
       const rows = [];
+      const lines = [];
       let row = [];
       let field = '';
       let quoted = false;
-      let line = 1;
+      let line = firstLine;
+      let rowLine = firstLine;
       let quoteLine = 0;
       for (let i = 0; i < text.length; i += 1) {
         const c = text[i];
@@ -216,17 +219,20 @@
           if (c === '\r' && text[i + 1] === '\n') i += 1;
           row.push(field);
           rows.push(row);
+          lines.push(rowLine);
           row = [];
           field = '';
           line += 1;
+          rowLine = line;
         } else {
           field += c;
         }
       }
       if (quoted) return { error: `Line ${quoteLine}: a quoted field starts here but is never closed.` };
-      if (field !== '' || row.length) { row.push(field); rows.push(row); }
+      if (field !== '' || row.length) { row.push(field); rows.push(row); lines.push(rowLine); }
       // Blank lines aren't rows
-      return { rows: rows.filter((r) => !(r.length === 1 && r[0] === '')) };
+      const keep = rows.map((r) => !(r.length === 1 && r[0] === ''));
+      return { rows: rows.filter((r, i) => keep[i]), lines: lines.filter((l, i) => keep[i]) };
     }
 
     // Numbers without leading zeros, true, false; empty cells become null
@@ -240,9 +246,14 @@
     }
 
     function csvToJson(text) {
+      text = text.replace(/^﻿/, '');
+      // Excel can start a file with a "sep=;" line that names the separator
+      const sepLine = /^"?sep=([^"\r\n])"?[ \t]*(\r\n|\n|\r|$)/i.exec(text);
+      if (sepLine) text = text.slice(sepLine[0].length);
       const chosen = $('delimiter-in').value;
-      const delimiter = chosen === 'auto' ? detectDelimiter(text) : chosen;
-      const parsed = parseCsv(text.replace(/^﻿/, ''), delimiter);
+      const fromSepLine = chosen === 'auto' && sepLine;
+      const delimiter = fromSepLine ? sepLine[1] : chosen === 'auto' ? detectDelimiter(text) : chosen;
+      const parsed = parseCsv(text, delimiter, sepLine ? 2 : 1);
       if (parsed.error) return { error: parsed.error };
       const rows = parsed.rows;
       if (!rows.length) return { error: 'There are no rows to convert.' };
@@ -270,7 +281,7 @@
       for (let i = 0; i < longest; i += 1) names.push(nameFor(useHeader ? rows[0][i] : '', i));
 
       const uneven = [];
-      data.forEach((r, k) => { if (r.length !== width) uneven.push(k + (useHeader ? 2 : 1)); });
+      data.forEach((r, k) => { if (r.length !== width) uneven.push(parsed.lines[k + (useHeader ? 1 : 0)]); });
 
       let json;
       if ($('shape').value === 'arrays') {
@@ -288,11 +299,12 @@
       const warnings = [];
       if (uneven.length) {
         const list = uneven.slice(0, 5).join(', ') + (uneven.length > 5 ? ` and ${uneven.length - 5} more` : '');
-        warnings.push(`${plural(uneven.length, 'row')} ${uneven.length === 1 ? 'has' : 'have'} a different number of fields than the first row (line ${list}).`);
+        warnings.push(`${plural(uneven.length, 'row')} ${uneven.length === 1 ? 'has' : 'have'} a different number of fields than the first row (${uneven.length === 1 ? 'line' : 'lines'} ${list}).`);
       }
+      const separator = DELIMITER_NAMES[delimiter] || `“${delimiter}”`;
       return {
         text: JSON.stringify(json, null, 2),
-        summary: `${plural(data.length, 'row')} · ${plural(longest, 'column')} · separated by ${DELIMITER_NAMES[delimiter]}`,
+        summary: `${plural(data.length, 'row')} · ${plural(longest, 'column')} · separated by ${separator}${fromSepLine ? ', as the file’s sep= line says' : ''}`,
         warnings,
       };
     }
@@ -464,10 +476,12 @@
     $('download').addEventListener('click', () => {
       if (!output.value) { $('note').textContent = 'There’s nothing to download yet.'; return; }
       const json = direction === 'csv';
-      const url = URL.createObjectURL(new Blob([output.value], { type: json ? 'application/json' : 'text/csv' }));
+      const tabs = !json && $('delimiter-out').value === '\t';
+      const type = json ? 'application/json' : tabs ? 'text/tab-separated-values' : 'text/csv';
+      const url = URL.createObjectURL(new Blob([output.value], { type }));
       const link = document.createElement('a');
       link.href = url;
-      link.download = `${fileBase}.${json ? 'json' : 'csv'}`;
+      link.download = `${fileBase}.${json ? 'json' : tabs ? 'tsv' : 'csv'}`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       $('note').textContent = `Downloaded ${link.download}.`;

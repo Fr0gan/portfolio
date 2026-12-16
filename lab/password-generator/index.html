@@ -30,6 +30,8 @@
       overflow-wrap: anywhere;
       user-select: all;
     }
+    .result__value .is-digit { color: var(--accent); }
+    .result__value .is-symbol { color: var(--danger); }
     .result__actions { display: flex; flex-wrap: wrap; gap: 10px; }
     .result__status { min-height: 1.4em; color: var(--muted); font-size: 0.92rem; }
 
@@ -137,6 +139,7 @@
       <section class="panel how" aria-labelledby="how-title">
         <h2 class="panel__title" id="how-title">How it works</h2>
         <p>Every character or word is picked with <code>crypto.getRandomValues</code>, the browser's cryptographically secure random number generator, using rejection sampling so no choice is more likely than another.</p>
+        <p>Numbers are shown in blue and symbols in red, so characters that look alike are easier to tell apart when you have to type a password by hand.</p>
         <p>Strength is shown in bits of entropy: the number of yes-or-no guesses an attacker would need in the worst case. Each extra bit doubles the work. Aim for at least 60 bits, and use a password manager so you don't have to remember them.</p>
       </section>
     </div>
@@ -235,6 +238,34 @@
       return { value: words.join($('separator').value), bits };
     }
 
+    // Color numbers and symbols so look-alikes (O and 0, l and |) are easier to read.
+    // Runs of the same kind share one span, and the text itself is unchanged for copying.
+    function showValue(value) {
+      const kindOf = (c) => (/\d/.test(c) ? 'digit' : /[^\p{L}\s]/u.test(c) ? 'symbol' : '');
+      const out = $('result');
+      out.replaceChildren();
+      let run = '';
+      let runKind = '';
+      const flush = () => {
+        if (!run) return;
+        if (runKind) {
+          const span = document.createElement('span');
+          span.className = `is-${runKind}`;
+          span.textContent = run;
+          out.append(span);
+        } else {
+          out.append(run);
+        }
+        run = '';
+      };
+      for (const c of value) {
+        const k = kindOf(c);
+        if (k !== runKind) { flush(); runKind = k; }
+        run += c;
+      }
+      flush();
+    }
+
     function strength(bits) {
       if (bits < 40) return ['weak', 'Weak'];
       if (bits < 60) return ['fair', 'Fair'];
@@ -245,7 +276,7 @@
     function generate() {
       saveSettings();
       const { value, bits } = kind === 'password' ? generatePassword() : generatePassphrase();
-      $('result').textContent = value;
+      showValue(value);
       const [level, label] = strength(bits);
       const meter = $('meter');
       meter.dataset.level = level;
