@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Use the light/dark choice saved on the homepage -->
+  <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+  <title>Unix Permissions Calculator | Logan Loftus</title>
+  <meta name="description" content="Convert Unix file permissions between octal and rwx, see what they mean for files and directories, try chmod changes like u+x or go-w, and work out default permissions from a umask." />
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../projects/projects.css" />
+  <style>
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 860px; }
+    .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .panel__title { font-family: var(--font-head); font-size: 1.1rem; }
+    .panel__hint { color: var(--muted); font-size: 0.92rem; }
+    .sub-title { font-size: 0.95rem; font-weight: 600; }
+
+    .mode-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
+    .field { display: grid; flex: 1 1 15rem; gap: 6px; min-width: 0; }
+    .field label { font-size: 0.92rem; font-weight: 500; }
+    .entry {
+      width: 100%;
+      min-height: 3.2rem;
+      padding: 10px 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 1.15rem;
+    }
+    .entry--small { min-height: 2.75rem; font-size: 1rem; }
+    .entry:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .entry[aria-invalid="true"] { border-color: var(--danger); }
+    .reading { min-height: 1.4em; color: var(--muted); font-size: 0.92rem; overflow-wrap: anywhere; }
+    .reading[data-state="error"] { color: var(--danger); }
+    /* Empty status lines stay in place for screen readers but take no room */
+    .reading:empty, #copy-note:empty { min-height: 0; margin-top: -14px; }
+    .reading code, .panel__hint code, .notes code, .meaning code { font-family: var(--font-mono); font-size: 0.92em; }
+
+    .grid { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+    .grid th, .grid td { padding: 10px 6px; border-top: 1px solid var(--border); text-align: center; }
+    .grid thead th, .grid thead td { padding-top: 0; border-top: 0; color: var(--muted); font-size: 0.85rem; font-weight: 500; }
+    .grid th[scope="row"] { padding-left: 0; text-align: left; font-weight: 500; white-space: nowrap; }
+    .grid th[scope="row"] small { margin-left: 6px; color: var(--muted); font-family: var(--font-mono); font-size: 0.85rem; font-weight: 400; }
+    .grid input, .specials input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; vertical-align: middle; }
+    .digit { width: 3rem; color: var(--accent); font-family: var(--font-mono); font-size: 1.3rem; font-weight: 500; }
+    .grid td.digit { padding-right: 0; text-align: right; }
+
+    .specials { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin: 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--border); }
+    .specials legend { float: left; width: 100%; margin-bottom: 2px; padding: 0; color: var(--muted); font-size: 0.85rem; font-weight: 500; }
+    .specials label { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; }
+    .specials .digit { margin-left: auto; text-align: right; }
+
+    .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--muted); font-size: 0.86rem; }
+    .chips button {
+      padding: 4px 11px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: var(--font-body);
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+    .chips button:hover { border-color: var(--border-strong); }
+    .chips button code { margin-right: 4px; font-family: var(--font-mono); font-weight: 500; }
+
+    .rows { display: grid; list-style: none; }
+    .row {
+      display: grid;
+      grid-template-columns: 11rem minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 4px 14px;
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
+    }
+    .row:first-child { border-top: 0; padding-top: 0; }
+    .row__label { color: var(--muted); font-size: 0.9rem; }
+    .row__value { min-width: 0; font-family: var(--font-mono); font-size: 0.98rem; overflow-wrap: anywhere; }
+    .row__value .sep { margin: 0 0.5em; color: var(--muted); }
+    .row__value .changed { color: var(--accent); font-weight: 500; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+    .row .btn { padding: 5px 12px; font-size: 0.85rem; }
+    .note { min-height: 1.4em; color: var(--muted); font-size: 0.88rem; }
+
+    .meaning { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 8px 16px; }
+    .meaning dt { color: var(--muted); font-size: 0.9rem; }
+    .meaning dd { margin: 0; }
+
+    .notes { display: grid; gap: 8px; list-style: none; }
+    .notes:empty { display: none; }
+    .notes li { padding: 9px 12px 9px 14px; border-left: 3px solid var(--border-strong); border-radius: 0 8px 8px 0; background: var(--surface-2); font-size: 0.93rem; }
+    .notes li[data-level="warn"] { border-left-color: var(--warning); }
+    .notes li[data-level="good"] { border-left-color: var(--success); }
+    .words { font-size: 0.98rem; }
+    .change-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+    @media (max-width: 640px) {
+      .row { grid-template-columns: minmax(0, 1fr) auto; }
+      .row__value { grid-column: 1 / -1; grid-row: 2; }
+      .meaning { grid-template-columns: 1fr; gap: 2px; }
+      .meaning dd { margin-bottom: 8px; }
+      .grid th[scope="row"] small { display: none; }
+      .mode-row .segmented { width: 100%; }
+      .mode-row .segmented button { flex: 1; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="../../index.html">← Back to portfolio</a>
+    <span class="topbar__title">Lab · Permissions Calculator</span>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>Unix Permissions Calculator</h1>
+      <p>Turn a mode like 755 into rwxr-xr-x and back, see in plain words who can do what with a file or directory, try a chmod change such as u+x or go-w before you run it, and work out what a umask gives new files.</p>
+    </div>
+
+    <div class="stack">
+      <section class="panel" aria-labelledby="mode-title">
+        <h2 class="panel__title" id="mode-title">Permissions</h2>
+        <div class="mode-row">
+          <div class="field">
+            <label for="entry">Octal or symbolic mode</label>
+            <input class="entry" id="entry" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="reading" />
+          </div>
+          <div class="segmented" role="group" aria-label="Applies to">
+            <button type="button" data-type="file" aria-pressed="true">File</button>
+            <button type="button" data-type="dir" aria-pressed="false">Directory</button>
+          </div>
+        </div>
+        <p class="reading" id="reading" role="status"></p>
+
+        <table class="grid">
+          <thead>
+            <tr><td></td><th scope="col">Read</th><th scope="col">Write</th><th scope="col">Execute</th><td></td></tr>
+          </thead>
+          <tbody id="grid-body"></tbody>
+        </table>
+        <fieldset class="specials">
+          <legend>Special bits</legend>
+          <label><input type="checkbox" id="bit-suid" /> Set user ID</label>
+          <label><input type="checkbox" id="bit-sgid" /> Set group ID</label>
+          <label><input type="checkbox" id="bit-sticky" /> Sticky</label>
+          <span class="digit" id="digit-special" aria-hidden="true">0</span>
+        </fieldset>
+        <div class="chips" role="group" aria-label="Common modes">
+          <span>Common</span>
+          <button type="button" data-mode="644" data-type="file"><code>644</code>Regular file</button>
+          <button type="button" data-mode="755" data-type="file"><code>755</code>Program</button>
+          <button type="button" data-mode="600" data-type="file"><code>600</code>Private file</button>
+          <button type="button" data-mode="755" data-type="dir"><code>755</code>Folder</button>
+          <button type="button" data-mode="700" data-type="dir"><code>700</code>Private folder</button>
+          <button type="button" data-mode="2775" data-type="dir"><code>2775</code>Team folder</button>
+          <button type="button" data-mode="1777" data-type="dir"><code>1777</code>Shared, like /tmp</button>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="result-title">
+        <h2 class="panel__title" id="result-title">Result</h2>
+        <ul class="rows" id="rows"></ul>
+        <p class="note" id="copy-note" role="status"></p>
+        <h3 class="sub-title">What it means</h3>
+        <dl class="meaning" id="meaning"></dl>
+        <ul class="notes" id="notes"></ul>
+      </section>
+
+      <section class="panel" aria-labelledby="change-title">
+        <h2 class="panel__title" id="change-title"><label for="change">Try a chmod change</label></h2>
+        <p class="panel__hint" id="change-hint">Starts from the mode above. Write who (<code>u</code>, <code>g</code>, <code>o</code> or <code>a</code>), then <code>+</code>, <code>-</code> or <code>=</code>, then the permissions. Separate several changes with commas, or paste a whole <code>chmod</code> command.</p>
+        <input class="entry entry--small" id="change" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="change-hint change-reading" />
+        <p class="reading" id="change-reading" role="status"></p>
+        <div class="chips" role="group" aria-label="Example changes">
+          <span>Try</span>
+          <button type="button" data-change="u+x"><code>u+x</code></button>
+          <button type="button" data-change="go-w"><code>go-w</code></button>
+          <button type="button" data-change="a+rX"><code>a+rX</code></button>
+          <button type="button" data-change="g=u"><code>g=u</code></button>
+          <button type="button" data-change="o="><code>o=</code></button>
+          <button type="button" data-change="u=rw,go=r"><code>u=rw,go=r</code></button>
+          <button type="button" data-change="+t"><code>+t</code></button>
+        </div>
+        <div id="change-result">
+          <ul class="rows" id="change-rows"></ul>
+          <p class="words" id="change-words"></p>
+        </div>
+        <ul class="notes" id="change-notes"></ul>
+        <div class="change-actions">
+          <button class="btn" id="use-change" type="button">Use the result above</button>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="umask-title">
+        <h2 class="panel__title" id="umask-title"><label for="umask">Defaults from a umask</label></h2>
+        <p class="panel__hint" id="umask-hint">Programs usually create files with 666 and directories with 777, and the umask takes bits away from that. Type the number <code>umask</code> prints. It also applies to changes above that leave out who.</p>
+        <input class="entry entry--small" id="umask" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" inputmode="numeric" aria-describedby="umask-hint umask-reading" />
+        <p class="reading" id="umask-reading" role="status"></p>
+        <div class="chips" role="group" aria-label="Common umasks">
+          <span>Common</span>
+          <button type="button" data-umask="022"><code>022</code>Usual default</button>
+          <button type="button" data-umask="002"><code>002</code>Group can edit</button>
+          <button type="button" data-umask="027"><code>027</code>No access for others</button>
+          <button type="button" data-umask="077"><code>077</code>Owner only</button>
+        </div>
+        <ul class="rows" id="umask-rows"></ul>
+      </section>
+    </div>
+
+    <p class="footnote">A Lab experiment, written in plain JavaScript. Changes follow GNU chmod, including two of its quirks: when a change leaves out who, bits set in your umask are left alone, and on a directory a numeric mode like 755 or a change that doesn’t mention <code>s</code> keeps an existing set-user-ID or set-group-ID bit (use 00755 or <code>g-s</code> to clear it). To fix a whole tree, <code>chmod -R u=rwX,go=rX</code> gives directories 755 and files 644, keeping execute only where it was. Nothing you type leaves your browser. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/chmod" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+  </main>
+
+  <script>
+  (() => {
+    const $ = (id) => document.getElementById(id);
+    const SUID = 0o4000;
+    const SGID = 0o2000;
+    const STICKY = 0o1000;
+    const CLASSES = [
+      { key: 'u', name: 'Owner', words: 'owner' },
+      { key: 'g', name: 'Group', words: 'group' },
+      { key: 'o', name: 'Others', words: 'others' },
+    ];
+    const PERMS = [['r', 4, 'Read', 'read'], ['w', 2, 'Write', 'write'], ['x', 1, 'Execute', 'execute']];
+
+    let mode = 0o644;
+    let isDir = false;
+    let umask = 0o022;
+
+    // ---------- Formatting ----------
+    const classBits = (m, i) => (m >> (6 - 3 * i)) & 7;
+    const octal = (m) => m.toString(8).padStart(m & 0o7000 ? 4 : 3, '0');
+    function rwx(m) {
+      let s = '';
+      [SUID, SGID, STICKY].forEach((special, i) => {
+        const b = classBits(m, i);
+        const letter = i === 2 ? 't' : 's';
+        s += (b & 4 ? 'r' : '-') + (b & 2 ? 'w' : '-');
+        s += m & special ? (b & 1 ? letter : letter.toUpperCase()) : (b & 1 ? 'x' : '-');
+      });
+      return s;
+    }
+    const lsMode = (m, dir) => (dir ? 'd' : '-') + rwx(m);
+    // The shortest "who=perms" form, e.g. u=rw,go=r
+    function symbolicCommand(m) {
+      const [u, g, o] = [0, 1, 2].map((i) => {
+        const b = classBits(m, i);
+        let p = (b & 4 ? 'r' : '') + (b & 2 ? 'w' : '') + (b & 1 ? 'x' : '');
+        if (i === 0 && m & SUID) p += 's';
+        if (i === 1 && m & SGID) p += 's';
+        if (i === 2 && m & STICKY) p += 't';
+        return p;
+      });
+      if (u === g && g === o) return `a=${u}`;
+      if (g === o) return `u=${u},go=${g}`;
+      if (u === g) return `ug=${u},o=${o}`;
+      return `u=${u},g=${g},o=${o}`;
+    }
+    const join = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+    const capitalize = (s) => s[0].toUpperCase() + s.slice(1);
+
+    // ---------- Reading modes ----------
+    // "chmod -R 755 dir" → { word: "755", rest: ["dir"] }. Only options that can't be modes are dropped,
+    // since "-w" is a valid mode.
+    function splitCommand(text) {
+      const tokens = text.trim().split(/\s+/).filter(Boolean);
+      if (tokens[0] === 'chmod') tokens.shift();
+      while (tokens.length && /^(-[Rvcf]+|--(recursive|verbose|changes|silent|quiet|preserve-root|no-preserve-root))$/.test(tokens[0])) tokens.shift();
+      return { word: tokens[0] || '', rest: tokens.slice(1) };
+    }
+
+    const LS = /^([-dlcbps])?([r-][w-][xsS-][r-][w-][xsS-][r-][w-][xtT-])[.+@]?$/;
+    function parseMode(text) {
+      const { word, rest } = splitCommand(text);
+      if (!word) return { empty: true };
+      const digits = word.replace(/^0o/i, '');
+      if (/^[0-7]+$/.test(digits)) {
+        if (digits.length > 5 || parseInt(digits, 8) > 0o7777) return { error: 'Octal modes have up to four digits and go up to 7777.' };
+        return { mode: parseInt(digits, 8), extra: rest.length };
+      }
+      const ls = LS.exec(word);
+      if (ls) {
+        const s = ls[2];
+        let m = 0;
+        for (let i = 0; i < 9; i += 1) if (s[i] !== '-' && s[i] !== 'S' && s[i] !== 'T') m |= 1 << (8 - i);
+        if (/[sS]/.test(s[2])) m |= SUID;
+        if (/[sS]/.test(s[5])) m |= SGID;
+        if (/[tT]/.test(s[8])) m |= STICKY;
+        return { mode: m, type: ls[1], extra: rest.length };
+      }
+      if (/^[-dlcbps]?[rwxsStT-]{7,}[.+@]?$/.test(word)) return { error: 'A symbolic mode has nine characters, like rwxr-xr-x, with an optional type letter in front as ls -l shows it.' };
+      if (/[-+=]/.test(word) && compileChange(word).changes) return { error: 'That’s a change, not a mode. Try it under “Try a chmod change” below.' };
+      return { error: 'Type an octal mode like 755 or 0644, or a symbolic one like rwxr-xr-x or -rw-r--r--.' };
+    }
+
+    // ---------- chmod changes, following GNU's mode_compile and mode_adjust ----------
+    const WHO = { u: SUID | 0o700, g: SGID | 0o070, o: STICKY | 0o007, a: 0o7777 };
+    function compileChange(word) {
+      if (/^[0-7]+$/.test(word)) {
+        if (word.length > 5 || parseInt(word, 8) > 0o7777) return { error: 'Octal modes have up to four digits and go up to 7777.' };
+        const value = parseInt(word, 8);
+        // With fewer than five digits, a directory keeps its set-ID bits unless the number sets them
+        const mentioned = word.length < 5 ? value | 0o777 : 0o7777;
+        return { changes: [{ op: '=', flag: '', affected: 0o7777, value, mentioned }] };
+      }
+      const changes = [];
+      const at = (i) => (i < word.length ? `“${word[i]}” at character ${i + 1}` : 'the end');
+      let p = 0;
+      for (;;) {
+        let affected = 0;
+        while (word[p] in WHO) affected |= WHO[word[p++]];
+        if (!'+-='.includes(word[p]) || p >= word.length) {
+          if (p >= word.length && word.endsWith(',')) return { error: 'Remove the comma at the end.' };
+          return { error: p >= word.length ? `Add +, - or = after ${word.slice(-1)}, then the permissions.` : `Expected u, g, o, a, +, - or =, but found ${at(p)}.` };
+        }
+        do {
+          const op = word[p++];
+          let value = 0;
+          let flag = '';
+          let mentioned = 0;
+          const c = word[p];
+          if (c >= '0' && c <= '7') {
+            const start = p;
+            while (word[p] >= '0' && word[p] <= '7') p += 1;
+            if (affected || (p < word.length && word[p] !== ',')) return { error: 'A number has to stand alone, as in =644, without u, g, o or a in front.' };
+            value = parseInt(word.slice(start, p), 8);
+            if (value > 0o7777) return { error: 'Octal modes go up to 7777.' };
+            affected = 0o7777;
+            mentioned = 0o7777;
+          } else if (c === 'u' || c === 'g' || c === 'o') {
+            value = { u: 0o700, g: 0o070, o: 0o007 }[c];
+            flag = 'copy';
+            p += 1;
+          } else {
+            for (; p < word.length && 'rwxXst'.includes(word[p]); p += 1) {
+              const ch = word[p];
+              if (ch === 'r') value |= 0o444;
+              else if (ch === 'w') value |= 0o222;
+              else if (ch === 'x') value |= 0o111;
+              else if (ch === 'X') flag = 'X';
+              else if (ch === 's') value |= SUID | SGID;
+              else value |= STICKY;
+            }
+          }
+          changes.push({ op, flag, affected, value, mentioned: mentioned || (affected ? affected & value : value) });
+        } while ('+-='.includes(word[p]) && p < word.length);
+        if (p >= word.length) break;
+        if (word[p] !== ',') {
+          const known = /[ugoa]/.test(word[p]) ? ' Put u, g, o or a before the +, - or =.' : ' Permissions are r, w, x, X, s and t.';
+          return { error: `Unexpected ${at(p)}.${known}` };
+        }
+        p += 1;
+        if (p >= word.length) return { error: 'Remove the comma at the end.' };
+      }
+      return { changes, noWho: changes.some((ch) => !ch.affected) };
+    }
+
+    function applyChanges(changes, from, dir, mask, keepSetIds = true) {
+      let m = from & 0o7777;
+      for (const ch of changes) {
+        const omit = (dir && keepSetIds ? SUID | SGID : 0) & ~ch.mentioned;
+        let value = ch.value;
+        if (ch.flag === 'copy') {
+          value &= m;
+          value |= (value & 0o444 ? 0o444 : 0) | (value & 0o222 ? 0o222 : 0) | (value & 0o111 ? 0o111 : 0);
+        } else if (ch.flag === 'X' && ((m & 0o111) || dir)) {
+          value |= 0o111;
+        }
+        value &= (ch.affected ? ch.affected : ~mask) & ~omit;
+        if (ch.op === '=') {
+          const preserved = (ch.affected ? ~ch.affected : 0) | omit;
+          m = (m & preserved) | value;
+        } else if (ch.op === '+') {
+          m |= value;
+        } else {
+          m &= ~value;
+        }
+        m &= 0o7777;
+      }
+      return m;
+    }
+
+    // ---------- Plain words ----------
+    const FILE_WORDS = [
+      'No access.',
+      'Can run it if it’s a compiled program. Scripts also need read.',
+      'Can change it, but not read it.',
+      'Can change it, and run it if it’s a compiled program.',
+      'Can read it.',
+      'Can read and run it.',
+      'Can read and change it.',
+      'Can read, change and run it.',
+    ];
+    const DIR_WORDS = [
+      'No access.',
+      'Can go into it and open files by name, but can’t list what’s inside.',
+      'No real access. Write does nothing on a directory without execute.',
+      'Can go into it and add, delete or rename files, but can’t list what’s inside.',
+      'Can list the names inside, but can’t open anything.',
+      'Can list and open what’s inside.',
+      'Can list the names inside, but can’t open anything. Write does nothing without execute.',
+      'Can list, open, add, delete and rename what’s inside.',
+    ];
+
+    function meaning(m, dir) {
+      const items = CLASSES.map((c, i) => [`${c.name} (${c.key})`, (dir ? DIR_WORDS : FILE_WORDS)[classBits(m, i)]]);
+      const anyX = (m & 0o111) !== 0;
+      if (m & SUID) {
+        items.push(['Set user ID', dir ? 'Ignored on directories by Linux.' : anyX ? 'The program runs as the file’s owner, whoever starts it. Linux ignores this on scripts.' : 'Has no effect, because no one can run the file.']);
+      }
+      if (m & SGID) {
+        items.push(['Set group ID', dir ? 'New files and directories inside get this directory’s group, and new directories keep the setting.' : anyX ? 'The program runs with the file’s group, whoever starts it.' : 'Without execute, it does nothing on current Linux. It once turned on mandatory file locking.']);
+      }
+      if (m & STICKY) {
+        items.push(['Sticky', dir ? 'Only a file’s owner, the directory’s owner or root can delete or rename files inside.' : 'Ignored for files by Linux and modern BSDs.']);
+      }
+      return items;
+    }
+
+    function notesFor(m, dir) {
+      const notes = [];
+      const [u, g, o] = [0, 1, 2].map((i) => classBits(m, i));
+      if (o & 2) {
+        if (!dir) notes.push(['warn', 'Anyone on the system can change this file.']);
+        else if (m & STICKY) notes.push(['', 'Anyone can add files here, but only their owners can delete or rename them, as in /tmp.']);
+        else notes.push(['warn', 'Anyone can delete or rename anyone’s files in this directory. Shared directories like /tmp add the sticky bit (1777) to prevent that.']);
+      }
+      if (!dir && (m & (SUID | SGID)) && (m & 0o111)) {
+        notes.push(['warn', 'Programs that run as another user or group are a classic route to privilege escalation. Only set this on programs built for it.']);
+      }
+      if ((g | o) & ~u & 7) {
+        notes.push(['', 'Group or others have rights the owner doesn’t. The owner is checked first and gets only the owner’s permissions, even if a broader class allows more.']);
+      }
+      if (m === 0) notes.push(['', 'Only root can use it.']);
+      else if ((m & 0o077) === 0 && (u & 4)) {
+        notes.push(['good', dir ? 'Only the owner can use it.' : 'Only the owner can use it. SSH insists on this, 600 or 400, for private key files.']);
+      }
+      return notes;
+    }
+
+    const BIT_NAMES = [
+      [SUID, 'set user ID'], [SGID, 'set group ID'], [STICKY, 'sticky'],
+      ...CLASSES.flatMap((c, i) => PERMS.map(([, bit, , word]) => [bit << (6 - 3 * i), `${c.words} ${word}`])),
+    ];
+    function describeDiff(before, after) {
+      const added = BIT_NAMES.filter(([bit]) => after & bit && !(before & bit)).map(([, name]) => name);
+      const removed = BIT_NAMES.filter(([bit]) => before & bit && !(after & bit)).map(([, name]) => name);
+      const parts = [];
+      if (added.length) parts.push(`Adds ${join(added)}.`);
+      if (removed.length) parts.push(`Removes ${join(removed)}.`);
+      return parts.length ? parts.join(' ') : 'No change: the mode stays the same.';
+    }
+
+    // ---------- Rendering ----------
+    const copyNote = $('copy-note');
+    function rowsInto(list, rows) {
+      list.replaceChildren(...rows.map(({ label, value, copy, copyLabel }) => {
+        const li = document.createElement('li');
+        li.className = 'row';
+        const name = document.createElement('span');
+        name.className = 'row__label';
+        name.textContent = label;
+        const val = document.createElement('span');
+        val.className = 'row__value';
+        if (typeof value === 'string') val.textContent = value;
+        else val.append(...value);
+        li.append(name, val);
+        if (copy) {
+          const button = document.createElement('button');
+          button.className = 'btn';
+          button.type = 'button';
+          button.textContent = 'Copy';
+          button.setAttribute('aria-label', copyLabel || `Copy the ${label.toLowerCase()}`);
+          button.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(copy);
+              copyNote.textContent = `Copied ${copy}`;
+            } catch {
+              copyNote.textContent = 'Couldn’t copy. Select the value and copy it instead.';
+            }
+          });
+          li.append(button);
+        }
+        return li;
+      }));
+    }
+
+    function notesInto(list, notes) {
+      list.replaceChildren(...notes.map(([level, text]) => {
+        const li = document.createElement('li');
+        if (level) li.dataset.level = level;
+        if (level === 'warn') {
+          const tag = document.createElement('span');
+          tag.className = 'sr-only';
+          tag.textContent = 'Warning: ';
+          li.append(tag);
+        }
+        li.append(text);
+        return li;
+      }));
+    }
+
+    // Octal and ls -l forms, with the characters that differ from another mode underlined
+    function modeParts(m, compare) {
+      const parts = [];
+      const mark = (text, other) => [...text].map((ch, i) => {
+        if (other === undefined || other[i] === ch) return document.createTextNode(ch);
+        const span = document.createElement('span');
+        span.className = 'changed';
+        span.textContent = ch;
+        return span;
+      });
+      const width = compare === undefined ? 0 : Math.max(octal(m).length, octal(compare).length);
+      const oct = width ? m.toString(8).padStart(width, '0') : octal(m);
+      parts.push(...mark(oct, compare === undefined ? undefined : compare.toString(8).padStart(width, '0')));
+      const sep = document.createElement('span');
+      sep.className = 'sep';
+      sep.setAttribute('aria-hidden', 'true');
+      sep.textContent = '·';
+      parts.push(sep, ...mark(lsMode(m, isDir), compare === undefined ? undefined : lsMode(compare, isDir)));
+      return parts;
+    }
+
+    // Builds the 3×3 grid once
+    const gridBody = $('grid-body');
+    CLASSES.forEach((c, i) => {
+      const tr = document.createElement('tr');
+      const th = document.createElement('th');
+      th.scope = 'row';
+      th.innerHTML = `${c.name}<small>${c.key}</small>`;
+      tr.append(th);
+      PERMS.forEach(([letter, bit, label]) => {
+        const td = document.createElement('td');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.dataset.bit = String(bit << (6 - 3 * i));
+        box.setAttribute('aria-label', `${c.name} ${label.toLowerCase()}`);
+        td.append(box);
+        tr.append(td);
+      });
+      const digit = document.createElement('td');
+      digit.className = 'digit';
+      digit.id = `digit-${c.key}`;
+      digit.setAttribute('aria-hidden', 'true');
+      tr.append(digit);
+      gridBody.append(tr);
+    });
+    const SPECIAL_BOXES = [[$('bit-suid'), SUID], [$('bit-sgid'), SGID], [$('bit-sticky'), STICKY]];
+    SPECIAL_BOXES.forEach(([box, bit]) => { box.dataset.bit = String(bit); });
+
+    function render() {
+      document.querySelectorAll('[data-bit]').forEach((box) => { box.checked = (mode & Number(box.dataset.bit)) !== 0; });
+      CLASSES.forEach((c, i) => { $(`digit-${c.key}`).textContent = classBits(mode, i); });
+      $('digit-special').textContent = (mode >> 9) & 7;
+      document.querySelectorAll('[data-type]:not([data-mode])').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.type === 'dir') === isDir)));
+
+      const target = isDir ? 'dir' : 'file';
+      rowsInto($('rows'), [
+        { label: 'Octal', value: octal(mode), copy: octal(mode) },
+        { label: 'Symbolic', value: lsMode(mode, isDir), copy: lsMode(mode, isDir) },
+        { label: 'Command', value: `chmod ${octal(mode)} ${target}`, copy: `chmod ${octal(mode)} ${target}` },
+        { label: 'Symbolic command', value: `chmod ${symbolicCommand(mode)} ${target}`, copy: `chmod ${symbolicCommand(mode)} ${target}` },
+      ]);
+      $('meaning').replaceChildren(...meaning(mode, isDir).flatMap(([term, text]) => {
+        const dt = document.createElement('dt');
+        dt.textContent = term;
+        const dd = document.createElement('dd');
+        dd.textContent = text;
+        return [dt, dd];
+      }));
+      notesInto($('notes'), notesFor(mode, isDir));
+      renderChange();
+    }
+
+    function setReading(el, input, text, error = false) {
+      el.textContent = text;
+      el.dataset.state = error ? 'error' : '';
+      input.setAttribute('aria-invalid', String(error));
+    }
+
+    // ---------- Main entry ----------
+    const entry = $('entry');
+    function readEntry() {
+      const r = parseMode(entry.value);
+      if (r.empty) {
+        setReading($('reading'), entry, 'Type a mode, tick the boxes, or pick a common one.');
+        return;
+      }
+      if (r.error) {
+        setReading($('reading'), entry, r.error, true);
+        return;
+      }
+      mode = r.mode;
+      if (r.type) isDir = r.type === 'd';
+      let text = r.type !== undefined || !/^[0-7o]+$/i.test(splitCommand(entry.value).word) ? `Reads as ${octal(mode)}.` : `Reads as ${lsMode(mode, isDir)}.`;
+      if (r.type === 'l') text += ' That’s a symbolic link: Linux ignores a link’s own permissions, and chmod changes the file it points to.';
+      else if (r.type && r.type !== 'd' && r.type !== '-') text += ' Treated as a file.';
+      setReading($('reading'), entry, text);
+      render();
+    }
+    entry.addEventListener('input', readEntry);
+
+    function showMode(next, dirNext = isDir) {
+      mode = next;
+      isDir = dirNext;
+      entry.value = octal(mode);
+      setReading($('reading'), entry, `Reads as ${lsMode(mode, isDir)}.`);
+      render();
+    }
+
+    gridBody.addEventListener('change', (e) => {
+      const bit = Number(e.target.dataset.bit);
+      showMode(e.target.checked ? mode | bit : mode & ~bit);
+    });
+    SPECIAL_BOXES.forEach(([box, bit]) => box.addEventListener('change', () => showMode(box.checked ? mode | bit : mode & ~bit)));
+    document.querySelectorAll('.mode-row [data-type]').forEach((button) => {
+      button.addEventListener('click', () => {
+        isDir = button.dataset.type === 'dir';
+        // Keep a typed ls -l string in step with the choice
+        const value = entry.value.trim();
+        if (/^[-dlcbps][r-]/.test(value) && LS.test(value)) entry.value = (isDir ? 'd' : '-') + value.slice(1);
+        readEntry();
+        render();
+      });
+    });
+    document.querySelectorAll('[data-mode]').forEach((button) => {
+      button.addEventListener('click', () => showMode(parseInt(button.dataset.mode, 8), button.dataset.type === 'dir'));
+    });
+
+    // ---------- Changes ----------
+    const change = $('change');
+    let changeResult = null;
+    function renderChange() {
+      changeResult = null;
+      $('use-change').disabled = true;
+      const { word, rest } = splitCommand(change.value);
+      const hide = () => { $('change-result').hidden = true; notesInto($('change-notes'), []); };
+      if (!word) {
+        setReading($('change-reading'), change, 'Type a change like u+x or go-w, or pick an example.');
+        return hide();
+      }
+      let compiled = compileChange(word);
+      // "u+x, g-w" splits into two words in a shell
+      if (!compiled.error && word.endsWith(',')) compiled = { error: 'Remove the comma at the end.' };
+      if (word.endsWith(',') && rest.length && compileChange(rest[0]).changes) {
+        compiled = { error: 'Leave out the space after the comma. The shell would pass the second part to chmod as a file name.' };
+      }
+      if (compiled.error) {
+        setReading($('change-reading'), change, compiled.error, true);
+        return hide();
+      }
+      const after = applyChanges(compiled.changes, mode, isDir, umask);
+      changeResult = after;
+      $('use-change').disabled = after === mode;
+      setReading($('change-reading'), change, rest.length ? `Applies to ${rest.join(' ')} as a ${isDir ? 'directory' : 'file'}.` : '');
+      $('change-result').hidden = false;
+      rowsInto($('change-rows'), [
+        { label: 'Before', value: modeParts(mode) },
+        { label: 'After', value: modeParts(after, mode), copy: octal(after), copyLabel: 'Copy the new mode' },
+      ]);
+      $('change-words').textContent = describeDiff(mode, after);
+
+      const notes = [];
+      if (compiled.noWho) {
+        const plain = applyChanges(compiled.changes, mode, isDir, 0);
+        if (plain !== after) {
+          notes.push(['warn', `With no u, g, o or a, chmod leaves alone the bits set in your umask (${umask.toString(8).padStart(3, '0')}), so you get ${rwx(after)} rather than ${rwx(plain)}. Start the change with a to include them, as GNU chmod warns.`]);
+        }
+      }
+      if (isDir) {
+        const strict = applyChanges(compiled.changes, mode, isDir, umask, false);
+        if (strict !== after) {
+          notes.push(['', `GNU chmod keeps a directory’s set-user-ID and set-group-ID bits unless the change names them, so this gives ${octal(after)} rather than ${octal(strict)}. Add g-s or u-s, or use a five-digit number like 00755, to clear them.`]);
+        }
+      }
+      if (compiled.changes.some((ch) => ch.flag === 'X')) {
+        notes.push(['', isDir || (mode & 0o111) ? 'X adds execute here, because this is a directory or someone can already run it.' : 'X adds execute only to directories and to files someone can already run, so it changes nothing on this file.']);
+      }
+      notesInto($('change-notes'), notes);
+    }
+    change.addEventListener('input', renderChange);
+    $('use-change').addEventListener('click', () => {
+      if (changeResult === null) return;
+      showMode(changeResult);
+      $('change-words').textContent = 'The result is now the mode above.';
+    });
+    document.querySelectorAll('[data-change]').forEach((button) => {
+      button.addEventListener('click', () => { change.value = button.dataset.change; renderChange(); });
+    });
+
+    // ---------- umask ----------
+    const umaskInput = $('umask');
+    function renderUmask() {
+      const text = umaskInput.value.trim().replace(/^umask\s+/, '');
+      if (!text) {
+        setReading($('umask-reading'), umaskInput, 'Type a umask like 022.');
+        $('umask-rows').hidden = true;
+        return;
+      }
+      if (!/^[0-7]{1,4}$/.test(text)) {
+        setReading($('umask-reading'), umaskInput, 'A umask is an octal number like 022 or 0077.', true);
+        $('umask-rows').hidden = true;
+        return;
+      }
+      umask = parseInt(text, 8) & 0o777;
+      setReading($('umask-reading'), umaskInput, '');
+      try { localStorage.setItem('chmod-umask', umask.toString(8).padStart(3, '0')); } catch { /* storage unavailable */ }
+      const file = 0o666 & ~umask;
+      const dir = 0o777 & ~umask;
+      $('umask-rows').hidden = false;
+      rowsInto($('umask-rows'), [
+        { label: 'New files', value: `${octal(file)} · ${lsMode(file, false)}`, copy: octal(file), copyLabel: 'Copy the mode for new files' },
+        { label: 'New directories', value: `${octal(dir)} · ${lsMode(dir, true)}`, copy: octal(dir), copyLabel: 'Copy the mode for new directories' },
+        { label: 'umask -S', value: CLASSES.map((c, i) => `${c.key}=${'rwx'.split('').filter((l, k) => classBits(dir, i) & (4 >> k)).join('')}`).join(','), copy: false },
+      ]);
+      renderChange();
+    }
+    umaskInput.addEventListener('input', renderUmask);
+    document.querySelectorAll('[data-umask]').forEach((button) => {
+      button.addEventListener('click', () => { umaskInput.value = button.dataset.umask; renderUmask(); });
+    });
+
+    // ---------- Start ----------
+    let savedUmask = null;
+    try { savedUmask = localStorage.getItem('chmod-umask'); } catch { /* storage unavailable */ }
+    umaskInput.value = /^[0-7]{3}$/.test(savedUmask || '') ? savedUmask : '022';
+    change.value = 'u+x';
+    const params = new URLSearchParams(location.search);
+    if (params.get('type') === 'dir') isDir = true;
+    entry.value = params.get('mode') || '644';
+    renderUmask();
+    readEntry();
+    if (entry.getAttribute('aria-invalid') === 'true') render();
+  })();
+  </script>
+</body>
+</html>
