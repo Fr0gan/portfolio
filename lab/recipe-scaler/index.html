@@ -114,7 +114,7 @@
       <div class="pane">
         <div class="pane__head"><label class="pane__title" for="recipe">Ingredients</label><button class="btn" id="sample" type="button">Use the sample</button></div>
         <textarea id="recipe" spellcheck="false" aria-describedby="recipe-hint"></textarea>
-        <p class="hint" id="recipe-hint">One ingredient per line. Amounts like 1½, 1 1/2, 0.5 and 2–3 are understood. Lines ending in a colon are treated as headings.</p>
+        <p class="hint" id="recipe-hint">One ingredient per line. Amounts like 1½, 1 1/2, 0.5, 2–3, 1 cup + 2 tbsp and 1 lb 8 oz are understood. Lines ending in a colon are treated as headings.</p>
       </div>
       <section class="pane" aria-labelledby="result-title">
         <div class="pane__head"><h2 class="pane__title" id="result-title">Scaled</h2><button class="btn" id="copy" type="button">Copy</button></div>
@@ -123,7 +123,7 @@
       </section>
     </div>
 
-    <p class="footnote">A Lab experiment, written in plain JavaScript. Only the amount at the start of each line is scaled, so can sizes like "(14 oz)", oven temperatures, times and pan sizes are left alone. Spoon and cup amounts are rounded to eighths and thirds, metric weights and volumes to sensible decimals, and counts like eggs to the nearest quarter. Your recipe is remembered in this browser. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/recipe-scaler" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+    <p class="footnote">A Lab experiment, written in plain JavaScript. Only the amount at the start of each line is scaled, so can sizes like "(14 oz)", oven temperatures, times and pan sizes are left alone. Spoon and cup amounts are rounded to eighths and thirds, with anything under ⅛ teaspoon shown as a pinch. Metric weights and volumes are rounded to sensible decimals, and counts like eggs to the nearest quarter, with the word following the number (1 egg, 2 eggs). Your recipe is remembered in this browser. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/recipe-scaler" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
   </main>
 
   <script>
@@ -217,6 +217,7 @@
     }
 
     function decimalText(x) {
+      if (x < 0.01) return String(Number(x.toPrecision(1)));
       if (x >= 100) return String(Math.round(x / 5) * 5);
       if (x >= 10) return String(Math.round(x));
       if (x >= 1) return String(Math.round(x * 10) / 10);
@@ -277,7 +278,74 @@
         const left = nearest(tsp - whole * 3, 'eighths');
         if (left.error < 0.04 || left.amount === 0) return left.amount ? `${whole} ${name('tbsp', whole)} + ${left.text} ${name('tsp', left.amount)}` : `${whole} ${name('tbsp', whole)}`;
       }
+      // Measuring spoons stop at ⅛ teaspoon, and anything nearer 1/16 than ⅛ is a pinch
+      if (tsp < 0.094) return '1 pinch';
       return `${fractionText(tsp)} ${name('tsp', tsp)}`;
+    }
+
+    // Pounds and ounces together, e.g. 2 lb 4 oz, rounded to ⅛ ounce
+    const OUNCES = { ounces: 1, ounce: 1, oz: 1, pounds: 16, pound: 16, lbs: 16, lb: 16 };
+    const WEIGHT = UNITS.find((u) => u.names.includes('oz'));
+    function tidyWeight(oz, lbWord, ozWord) {
+      const total = Math.round(oz * 8) / 8;
+      const lb = Math.floor(total / 16);
+      const rest = total - lb * 16;
+      const ozPart = `${fractionText(rest)} ${unitWord(WEIGHT, ozWord, rest)}`;
+      if (!lb) return ozPart;
+      const lbPart = `${lb} ${unitWord(WEIGHT, lbWord, lb)}`;
+      return rest ? `${lbPart} ${ozPart}` : lbPart;
+    }
+
+    // ---------- Counted things ----------
+    // "1 egg" and "2 eggs": the noun follows the scaled number. Measures like cloves and cans always
+    // change; foods only when nothing follows them, so "2 potato buns" keeps "potato".
+    const MEASURES = [
+      ['clove', 'cloves'], ['stick', 'sticks'], ['can', 'cans'], ['slice', 'slices'], ['sprig', 'sprigs'],
+      ['pinch', 'pinches'], ['dash', 'dashes'], ['bunch', 'bunches'], ['head', 'heads'], ['stalk', 'stalks'],
+      ['piece', 'pieces'], ['sheet', 'sheets'], ['packet', 'packets'], ['package', 'packages'], ['jar', 'jars'],
+      ['bottle', 'bottles'], ['fillet', 'fillets'], ['leaf', 'leaves'], ['handful', 'handfuls'], ['drop', 'drops'],
+      ['cube', 'cubes'], ['strip', 'strips'], ['wedge', 'wedges'], ['loaf', 'loaves'], ['bag', 'bags'],
+      ['box', 'boxes'], ['envelope', 'envelopes'], ['pod', 'pods'], ['bean', 'beans'], ['ear', 'ears'],
+      ['breast', 'breasts'], ['thigh', 'thighs'], ['scoop', 'scoops'],
+    ];
+    const FOODS = [
+      ['egg', 'eggs'], ['yolk', 'yolks'], ['lemon', 'lemons'], ['lime', 'limes'], ['orange', 'oranges'],
+      ['onion', 'onions'], ['shallot', 'shallots'], ['potato', 'potatoes'], ['tomato', 'tomatoes'],
+      ['carrot', 'carrots'], ['apple', 'apples'], ['banana', 'bananas'], ['pepper', 'peppers'], ['chili', 'chilies'],
+      ['avocado', 'avocados'], ['cucumber', 'cucumbers'], ['peach', 'peaches'], ['pear', 'pears'], ['tortilla', 'tortillas'],
+    ];
+    const NOUNS = new Map();
+    [[MEASURES, true], [FOODS, false]].forEach(([list, always]) => list.forEach(([one, many]) => {
+      NOUNS.set(one, { one, many, always });
+      NOUNS.set(many, { one, many, always });
+    }));
+    const STOPS = new Set(['and', 'or', 'plus', 'with', 'for', 'to', 'in', 'at', 'from', 'of']);
+    function agree(rest, plural) {
+      const WORD = /\s*([\w’'-]+)/y;
+      const paren = /^\s*\([^)]*\)/.exec(rest);
+      let i = paren ? paren[0].length : 0;
+      for (let n = 0; n < 3; n += 1) {
+        WORD.lastIndex = i;
+        const m = WORD.exec(rest);
+        if (!m) return rest;
+        const word = m[1];
+        const end = WORD.lastIndex;
+        // "½ dozen eggs": the noun belongs to the dozen, not the number
+        if (/^dozens?$/i.test(word)) return rest;
+        const noun = NOUNS.get(word.toLowerCase());
+        if (noun) {
+          WORD.lastIndex = end;
+          const next = WORD.exec(rest);
+          const isHead = noun.always || !next || STOPS.has(next[1].toLowerCase());
+          if (isHead) {
+            const target = plural ? noun.many : noun.one;
+            const fixed = word[0] === word[0].toUpperCase() ? target[0].toUpperCase() + target.slice(1) : target;
+            return rest.slice(0, end - word.length) + fixed + rest.slice(end);
+          }
+        }
+        i = end;
+      }
+      return rest;
     }
 
     // ---------- Scaling a line ----------
@@ -295,8 +363,34 @@
 
       const found = findUnit(rest);
       const unit = found ? found.unit : null;
-      const after = found ? rest.slice(found.length) : rest;
+      let after = found ? rest.slice(found.length) : rest;
       const scaled = [a * factor, b === null ? null : b * factor];
+
+      // "1 cup + 2 tbsp" and "1 lb 8 oz" are one amount, so both parts are scaled
+      if (found && b === null) {
+        const cm = new RegExp(`^(\\s*(?:\\+|plus\\b|and\\b)?\\s*)(${NUM})`, 'i').exec(after);
+        const found2 = cm ? findUnit(after.slice(cm[0].length)) : null;
+        const c = cm ? toNumber(cm[2]) : NaN;
+        const w1 = OUNCES[found.word.toLowerCase()];
+        const w2 = found2 ? OUNCES[found2.word.toLowerCase()] : undefined;
+        const spoons = found2 && unit.tsp && found2.unit.tsp;
+        const weights = found2 && w1 === 16 && w2 === 1;
+        if ((spoons || weights) && Number.isFinite(c) && c > 0) {
+          const tail = after.slice(cm[0].length + found2.length);
+          const c2 = c * factor;
+          let amount2;
+          if (!tidy) {
+            const write = (x) => fractionText(x);
+            amount2 = `${write(scaled[0])}${found.space || ' '}${unitWord(unit, found.word, scaled[0])}${cm[1]}${write(c2)}${found2.space || ' '}${unitWord(found2.unit, found2.word, c2)}`;
+          } else if (spoons) {
+            amount2 = tidySpoons(scaled[0] * unit.tsp + c2 * found2.unit.tsp, unit.abbr || found2.unit.abbr ? 'abbr' : 'words');
+          } else {
+            amount2 = tidyWeight(scaled[0] * 16 + c2, found.word, found2.word);
+          }
+          return { kind: 'amount', prefix: prefix.trim() ? `${prefix.trim()} ` : '', amount: amount2, rest: tail };
+        }
+      }
+
       let amount;
       if (unit && unit.tsp && tidy && b === null) {
         const style = unit.abbr ? 'abbr' : 'words';
@@ -305,6 +399,8 @@
         const write = (x) => (unit && unit.style === 'decimal' ? decimalText(x) : unit ? fractionText(x) : fractionText(x, 'quarters'));
         const text = write(scaled[0]) + (b === null ? '' : `${joiner}${write(scaled[1])}`);
         amount = found ? `${text}${found.space || ' '}${unitWord(unit, found.word, scaled[b === null ? 0 : 1])}` : text;
+        // Counted things: the noun follows the number as written, e.g. ½ egg, 1½ eggs
+        if (!found) after = agree(after, toNumber(write(scaled[b === null ? 0 : 1])) > 1);
       }
       return { kind: 'amount', prefix: prefix.trim() ? `${prefix.trim()} ` : '', amount, rest: after };
     }
