@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Use the light/dark choice saved on the homepage -->
+  <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+  <title>Semver Range Checker | Logan Loftus</title>
+  <meta name="description" content="Check which versions satisfy an npm-style semver range like ^1.2.3 or >=2 <3 || 4.x, see the range spelled out as plain comparisons, sort versions, and work out the next version number." />
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../projects/projects.css" />
+  <style>
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 900px; }
+    .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .panel__title { font-family: var(--font-head); font-size: 1.1rem; }
+    .panel__hint { color: var(--muted); font-size: 0.92rem; }
+    .panel__hint code, .reading code, .meaning code, .results code { font-family: var(--font-mono); font-size: 0.92em; }
+    .sub-title { font-size: 0.95rem; font-weight: 600; }
+
+    .entry, .list-input {
+      width: 100%;
+      padding: 10px 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-mono);
+    }
+    .entry { min-height: 3.2rem; font-size: 1.15rem; }
+    .entry--small { min-height: 2.75rem; font-size: 1rem; }
+    .list-input { min-height: 15rem; font-size: 0.95rem; line-height: 1.6; resize: vertical; }
+    .entry:focus, .list-input:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .entry[aria-invalid="true"] { border-color: var(--danger); }
+    .reading { min-height: 1.4em; color: var(--muted); font-size: 0.92rem; overflow-wrap: anywhere; }
+    .reading[data-state="error"] { color: var(--danger); }
+    .reading:empty { min-height: 0; margin-top: -14px; }
+
+    .row-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+    .check { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; }
+    .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+    .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--muted); font-size: 0.86rem; }
+    .chips button {
+      padding: 4px 11px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    .chips button:hover { border-color: var(--border-strong); }
+
+    .meaning { display: grid; gap: 10px; list-style: none; }
+    .alt { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+    .alt__label { color: var(--muted); font-size: 0.8rem; font-weight: 500; letter-spacing: 0.02em; }
+    .alt__comps { font-family: var(--font-mono); font-size: 0.98rem; overflow-wrap: anywhere; }
+    .alt__words { font-size: 0.95rem; }
+    .alt__note { color: var(--muted); font-size: 0.88rem; }
+
+    .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 16px; align-items: start; }
+    .split label { display: block; margin-bottom: 6px; font-size: 0.92rem; font-weight: 500; }
+    .check-out { display: grid; gap: 12px; align-content: start; min-width: 0; }
+    .summary { font-size: 0.98rem; }
+    .summary strong { font-family: var(--font-mono); font-weight: 500; }
+    .results { display: grid; list-style: none; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    .results:empty { display: none; }
+    .result { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 2px 10px; padding: 8px 12px; border-top: 1px solid var(--border); }
+    .result:first-child { border-top: 0; }
+    .result__mark { width: 1.1em; font-weight: 600; text-align: center; }
+    .result__version { font-family: var(--font-mono); font-size: 0.95rem; overflow-wrap: anywhere; }
+    .result__why { grid-column: 2; color: var(--muted); font-size: 0.86rem; }
+    .result[data-state="yes"] .result__mark { color: var(--success); }
+    .result[data-state="no"] .result__mark { color: var(--muted); }
+    .result[data-state="bad"] .result__mark, .result[data-state="bad"] .result__why { color: var(--danger); }
+    .result.is-best { background: color-mix(in srgb, var(--success) 9%, transparent); }
+    .best-tag { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--text); font-family: var(--font-body); font-size: 0.72rem; font-weight: 500; vertical-align: 1px; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+    .actions .btn { padding: 7px 14px; font-size: 0.88rem; }
+    .note { color: var(--muted); font-size: 0.88rem; }
+    .note:empty { display: none; }
+
+    .rows { display: grid; list-style: none; }
+    .row { display: grid; grid-template-columns: 12.5rem minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; padding: 9px 0; border-top: 1px solid var(--border); }
+    .row:first-child { border-top: 0; padding-top: 0; }
+    .row__label { color: var(--muted); font-size: 0.9rem; }
+    .row__label code { font-family: var(--font-mono); font-size: 0.85rem; }
+    .row__value { min-width: 0; font-family: var(--font-mono); font-size: 0.96rem; overflow-wrap: anywhere; }
+    .row__value--text { font-family: var(--font-body); }
+    .row .btn { padding: 5px 12px; font-size: 0.85rem; }
+    .bump-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px 16px; }
+    .field { display: grid; gap: 6px; }
+    .field label { font-size: 0.88rem; font-weight: 500; color: var(--muted); }
+    .field input { width: 11rem; min-height: 2.4rem; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font-family: var(--font-mono); font-size: 0.92rem; }
+    .field input:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .field input[aria-invalid="true"] { border-color: var(--danger); }
+
+    @media (max-width: 720px) {
+      .split { grid-template-columns: minmax(0, 1fr); }
+      .list-input { min-height: 11rem; }
+      .row { grid-template-columns: minmax(0, 1fr) auto; }
+      .row__value { grid-column: 1 / -1; grid-row: 2; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="../../index.html">← Back to portfolio</a>
+    <span class="topbar__title">Lab · Semver Range Checker</span>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>Semver Range Checker</h1>
+      <p>Type an npm-style version range like ^1.2.3 or &gt;=2 &lt;3 || 4.x to see it spelled out as plain comparisons and check which versions it accepts. You can also sort a list of versions and work out the next version number. The rules match npm’s, including how prereleases are handled.</p>
+    </div>
+
+    <div class="stack">
+      <section class="panel" aria-labelledby="range-title">
+        <h2 class="panel__title" id="range-title"><label for="range">Range</label></h2>
+        <input class="entry" id="range" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="400" aria-describedby="range-reading" />
+        <p class="reading" id="range-reading" role="status"></p>
+        <div class="row-tools">
+          <label class="check"><input type="checkbox" id="include-pre" /> Include prereleases</label>
+        </div>
+        <div class="chips" role="group" aria-label="Example ranges">
+          <span>Try</span>
+          <button type="button" data-range="^1.2.3">^1.2.3</button>
+          <button type="button" data-range="~1.2.3">~1.2.3</button>
+          <button type="button" data-range="^0.2.3">^0.2.3</button>
+          <button type="button" data-range="1.x">1.x</button>
+          <button type="button" data-range="1.2.3 - 2.3">1.2.3 - 2.3</button>
+          <button type="button" data-range=">=1.0.0-beta &lt;2 || ^3">&gt;=1.0.0-beta &lt;2 || ^3</button>
+          <button type="button" data-range="*">*</button>
+        </div>
+        <h3 class="sub-title">What it means</h3>
+        <ol class="meaning" id="meaning"></ol>
+      </section>
+
+      <section class="panel" aria-labelledby="versions-title">
+        <h2 class="panel__title" id="versions-title">Check versions</h2>
+        <div class="split">
+          <div>
+            <label for="versions">Versions, one per line</label>
+            <textarea class="list-input" id="versions" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="versions-hint"></textarea>
+            <p class="panel__hint" id="versions-hint">Commas and spaces also separate versions. A leading <code>v</code> is fine.</p>
+          </div>
+          <div class="check-out">
+            <p class="summary" id="summary" role="status"></p>
+            <ul class="results" id="results" aria-label="Results"></ul>
+            <div class="actions">
+              <button class="btn" id="sort" type="button">Sort versions</button>
+              <button class="btn" id="copy-matches" type="button">Copy matches</button>
+            </div>
+            <p class="note" id="versions-note" role="status"></p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="version-title">
+        <h2 class="panel__title" id="version-title"><label for="version">One version</label></h2>
+        <input class="entry entry--small" id="version" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="256" aria-describedby="version-reading" />
+        <p class="reading" id="version-reading" role="status"></p>
+        <ul class="rows" id="parts" aria-label="Parts of the version"></ul>
+        <div class="bump-head">
+          <h3 class="sub-title">Next versions</h3>
+          <div class="field">
+            <label for="pre-id">Prerelease label</label>
+            <input id="pre-id" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="40" aria-describedby="pre-id-note" />
+          </div>
+        </div>
+        <p class="reading" id="pre-id-note" role="status"></p>
+        <ul class="rows" id="bumps" aria-label="Next versions"></ul>
+        <p class="note" id="copy-note" role="status"></p>
+      </section>
+    </div>
+
+    <p class="footnote">A Lab experiment, written in plain JavaScript and checked against npm’s own <code>semver</code> package. A range is one or more alternatives joined by <code>||</code>, and a version matches when it meets every comparison in at least one alternative. A prerelease like 2.0.0-beta.1 only matches an alternative that names a prerelease of the same 2.0.0, so <code>^1.2.3</code> never picks up a 1.3.0-beta by accident. Build metadata after a <code>+</code> is ignored when comparing. The next versions follow <code>npm version</code>. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/semver" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+  </main>
+
+  <script>
+  (() => {
+    // ---------- Versions ----------
+    const MAX = Number.MAX_SAFE_INTEGER;
+    const NUM = '0|[1-9]\\d*';
+    const PRE_ID = `(?:${NUM}|\\d*[a-zA-Z-][a-zA-Z0-9-]*)`;
+    const PRE = `${PRE_ID}(?:\\.${PRE_ID})*`;
+    const BUILD = '[a-zA-Z0-9-]+(?:\\.[a-zA-Z0-9-]+)*';
+    const VERSION = new RegExp(`^v?(${NUM})\\.(${NUM})\\.(${NUM})(?:-(${PRE}))?(?:\\+(${BUILD}))?$`);
+
+    const preIds = (text) => (text ? text.split('.').map((id) => (/^\d+$/.test(id) && Number(id) < MAX ? Number(id) : id)) : []);
+
+    // { major, minor, patch, pre: [...], build: [...] } or { error }
+    function parseVersion(input) {
+      const raw = String(input);
+      const text = raw.trim();
+      if (raw.length > 256) return { error: 'is longer than 256 characters' };
+      const m = VERSION.exec(text);
+      if (!m) return { error: whyNotVersion(text) };
+      const [major, minor, patch] = [m[1], m[2], m[3]].map(Number);
+      if (major > MAX || minor > MAX || patch > MAX) return { error: 'has a number too big to handle' };
+      return { major, minor, patch, pre: preIds(m[4]), build: m[5] ? m[5].split('.') : [] };
+    }
+
+    function whyNotVersion(text) {
+      const main = text.replace(/^v/, '').split(/[-+]/)[0];
+      if (/^=/.test(text)) return 'can’t start with =';
+      if (/^\d+(\.\d+)?$/.test(main)) return `needs three numbers, like ${main.split('.').concat(['0', '0']).slice(0, 3).join('.')}`;
+      if (/(^|\.)0\d/.test(main)) return 'has a number with a leading zero';
+      if (/^\d+\.\d+\.\d+$/.test(main)) {
+        const pre = /^[^-+]*-([^+]*)/.exec(text.replace(/^v/, ''));
+        if (pre && pre[1].split('.').some((id) => /^0\d+$/.test(id))) return 'has a numeric prerelease part with a leading zero';
+        return 'has a prerelease or build part with characters that aren’t allowed';
+      }
+      return 'isn’t a version like 1.2.3';
+    }
+
+    const format = (v) => `${v.major}.${v.minor}.${v.patch}${v.pre.length ? `-${v.pre.join('.')}` : ''}`;
+    const base = (v) => `${v.major}.${v.minor}.${v.patch}`;
+
+    // Numbers sort before words, numbers by value, words by ASCII
+    function compareIds(a, b) {
+      const an = /^[0-9]+$/.test(a);
+      const bn = /^[0-9]+$/.test(b);
+      if (an && bn) { a = Number(a); b = Number(b); }
+      if (a === b) return 0;
+      if (an && !bn) return -1;
+      if (bn && !an) return 1;
+      return a < b ? -1 : 1;
+    }
+    function compare(a, b) {
+      const main = compareIds(a.major, b.major) || compareIds(a.minor, b.minor) || compareIds(a.patch, b.patch);
+      if (main) return main;
+      // A version without a prerelease ranks above the same version with one
+      if (a.pre.length && !b.pre.length) return -1;
+      if (!a.pre.length && b.pre.length) return 1;
+      for (let i = 0; ; i += 1) {
+        const x = a.pre[i];
+        const y = b.pre[i];
+        if (x === undefined && y === undefined) return 0;
+        if (y === undefined) return 1;
+        if (x === undefined) return -1;
+        if (x !== y) return compareIds(x, y);
+      }
+    }
+    // Build metadata only breaks ties when sorting
+    function compareBuild(a, b) {
+      const c = compare(a, b);
+      if (c) return c;
+      for (let i = 0; ; i += 1) {
+        const x = a.build[i];
+        const y = b.build[i];
+        if (x === undefined && y === undefined) return 0;
+        if (y === undefined) return 1;
+        if (x === undefined) return -1;
+        if (x !== y) return compareIds(x, y);
+      }
+    }
+
+    // ---------- Ranges ----------
+    // A comparator is { op, v } with op one of >=, >, <, <=, = ; ANY matches everything.
+    // Ranges are read in the same steps as npm's semver: rewrite a hyphen range, join each operator
+    // to its version, expand ^, ~ and x-ranges one token at a time, then read every comparison.
+    // npm's quirks come along with that, so ^=1.2 and ~>=1.2 work but ==1.2.3 doesn't.
+    const ANY = { op: '', v: null };
+    // The same parts as a version, with npm's length limits
+    const R_NUM = '0|[1-9]\\d{0,256}';
+    const R_WORD = '\\d{0,256}[a-zA-Z-][a-zA-Z0-9-]{0,250}';
+    const R_PRE_ID = `(?:${R_NUM}|${R_WORD})`;
+    const R_PRE = `${R_PRE_ID}(?:\\.${R_PRE_ID})*`;
+    const R_BUILD = '[a-zA-Z0-9-]{1,250}(?:\\.[a-zA-Z0-9-]{1,250})*';
+    const XID = `${R_NUM}|x|X|\\*`;
+    // A version that may use x or leave parts out, after any run of v, = and spaces
+    const PARTIAL = `[v=\\s]*(${XID})(?:\\.(${XID})(?:\\.(${XID})(?:-(${R_PRE}))?(?:\\+${R_BUILD})?)?)?`;
+    // npm also accepts a sloppy full version here, like 01.2.3 or 1.2.3beta
+    const LOOSE_ID = `(?:\\d{1,256}|${R_WORD})`;
+    const LOOSE = `[v=\\s]*\\d{1,256}\\.\\d{1,256}\\.\\d{1,256}(?:-?${LOOSE_ID}(?:\\.${LOOSE_ID})*)?(?:\\+${R_BUILD})?`;
+    const GTLT = '((?:<|>)?=?)';
+    const HYPHEN = new RegExp(`^(${PARTIAL}) - (${PARTIAL})$`);
+    const OP_SPACE = new RegExp(`(\\s?)${GTLT}\\s?(${LOOSE}|${PARTIAL})`, 'g');
+    const CARET = new RegExp(`^\\^${PARTIAL}$`);
+    const TILDE = new RegExp(`^~>?${PARTIAL}$`);
+    const XRANGE = new RegExp(`^${GTLT}${PARTIAL}$`);
+    const COMPARATOR = new RegExp(`^${GTLT}(v?(${R_NUM})\\.(${R_NUM})\\.(${R_NUM})(?:-(${R_PRE}))?(?:\\+${R_BUILD})?)$`);
+    const isX = (id) => id === undefined || id === 'x' || id === 'X' || id === '*';
+
+    // kind is 'big' (a number past MAX), 'long' (over 256 characters) or 'bad'
+    class BadRange extends Error {
+      constructor(kind, message = '') { super(message); this.kind = kind; }
+    }
+    const checked = (n) => { if (!(n <= MAX)) throw new BadRange('big'); return n; };
+    const v3 = (major, minor, patch, pre = []) => ({ major: checked(major), minor: checked(minor), patch: checked(patch), pre, build: [] });
+    const comp = (op, major, minor, patch, pre) => ({ op, v: v3(Number(major), Number(minor), Number(patch), pre) });
+    const ZERO = [0];
+    const NOTHING = () => comp('<', 0, 0, 0, ZERO);
+
+    // ^1.2.3 → >=1.2.3 <2.0.0-0, and narrower for 0.x versions
+    function caret(M, m, p, pre, z) {
+      if (isX(M)) return [ANY];
+      if (isX(m)) return [comp('>=', M, 0, 0, z), comp('<', +M + 1, 0, 0, ZERO)];
+      if (isX(p)) {
+        return M === '0'
+          ? [comp('>=', M, m, 0, z), comp('<', M, +m + 1, 0, ZERO)]
+          : [comp('>=', M, m, 0, z), comp('<', +M + 1, 0, 0, ZERO)];
+      }
+      // npm adds -0 to a full lower bound only for 0.x versions
+      const low = comp('>=', M, m, p, pre ? preIds(pre) : M === '0' ? z : []);
+      if (M !== '0') return [low, comp('<', +M + 1, 0, 0, ZERO)];
+      if (m !== '0') return [low, comp('<', M, +m + 1, 0, ZERO)];
+      return [low, comp('<', M, m, +p + 1, ZERO)];
+    }
+
+    // ~1.2.3 → >=1.2.3 <1.3.0-0
+    function tilde(M, m, p, pre) {
+      if (isX(M)) return [ANY];
+      if (isX(m)) return [comp('>=', M, 0, 0, []), comp('<', +M + 1, 0, 0, ZERO)];
+      if (isX(p)) return [comp('>=', M, m, 0, []), comp('<', M, +m + 1, 0, ZERO)];
+      return [comp('>=', M, m, p, pre ? preIds(pre) : []), comp('<', M, +m + 1, 0, ZERO)];
+    }
+
+    // 1.x, >1.2, <=1 and other versions with an x or a missing part
+    function xrange(op, M, m, p, z) {
+      const xM = isX(M);
+      const xm = xM || isX(m);
+      if (op === '=') op = '';
+      if (xM) return op === '>' || op === '<' ? [NOTHING()] : [ANY];
+      if (op) {
+        let [a, b] = [Number(M), xm ? 0 : Number(m)];
+        if (op === '>') {
+          op = '>=';
+          if (xm) { a += 1; b = 0; } else b += 1;
+        } else if (op === '<=') {
+          op = '<';
+          if (xm) a += 1; else b += 1;
+        }
+        return [comp(op, a, b, 0, op === '<' ? ZERO : z)];
+      }
+      if (xm) return [comp('>=', M, 0, 0, z), comp('<', +M + 1, 0, 0, ZERO)];
+      return [comp('>=', M, m, 0, z), comp('<', M, +m + 1, 0, ZERO)];
+    }
+
+    // 1.2.3 - 2.3 → >=1.2.3 <2.4.0-0. Like npm, a full version at either end is kept as typed.
+    function hyphenText(h, incPre) {
+      const [, from, fM, fm, fp, fpre, to, tM, tm, tp, tpre] = h;
+      const z = incPre ? '-0' : '';
+      const next = (n) => checked(Number(n) + 1);
+      let low = '';
+      if (isX(fM)) low = '';
+      else if (isX(fm)) low = `>=${fM}.0.0${z}`;
+      else if (isX(fp)) low = `>=${fM}.${fm}.0${z}`;
+      else low = `>=${from}${fpre ? '' : z}`;
+      let high = '';
+      if (isX(tM)) high = '';
+      else if (isX(tm)) high = `<${next(tM)}.0.0-0`;
+      else if (isX(tp)) high = `<${tM}.${next(tm)}.0-0`;
+      else if (tpre) high = `<=${tM}.${tm}.${tp}-${tpre}`;
+      else if (incPre) high = `<${tM}.${tm}.${next(tp)}-0`;
+      else high = `<=${to}`;
+      return `${low} ${high}`.trim();
+    }
+
+    const compText = (c) => (c === ANY ? '' : `${c.op === '=' ? '' : c.op}${format(c.v)}`);
+
+    // One token → the comparisons it stands for, as text
+    function expand(token, z) {
+      let m = CARET.exec(token);
+      if (m) return caret(m[1], m[2], m[3], m[4], z).map(compText);
+      m = TILDE.exec(token);
+      if (m) return tilde(m[1], m[2], m[3], m[4]).map(compText);
+      m = XRANGE.exec(token);
+      if (m && (isX(m[2]) || isX(m[3]) || isX(m[4]))) return xrange(m[1], m[2], m[3], m[4], z).map(compText);
+      // A full version stays as typed. npm also drops one stray * (with any operator before it).
+      return [token.replace(/(<|>)?=?\*/, '')];
+    }
+
+    // Read one comparison, as strictly as npm does
+    function toComparator(text) {
+      if (text === '') return ANY;
+      const m = COMPARATOR.exec(text);
+      if (!m) throw new BadRange('bad');
+      if (m[2].length > 256) throw new BadRange('long');
+      return { op: m[1] && m[1] !== '=' ? m[1] : '=', v: v3(Number(m[3]), Number(m[4]), Number(m[5]), preIds(m[6])) };
+    }
+
+    const isNothing = (c) => compText(c) === '<0.0.0-0';
+
+    // Returns { sets: [{ source, comps }], notes } or { error }
+    function parseRange(input, incPre) {
+      const raw = input.trim().replace(/\s+/g, ' ');
+      const z = incPre ? ZERO : [];
+      // >=0.0.0 (or >=0.0.0-0 with prereleases) allows everything
+      const gte0 = incPre ? '>=0.0.0-0' : '>=0.0.0';
+      const notes = [];
+      let sets;
+      try {
+        sets = raw.split('||').map((part) => {
+          const source = part.trim();
+          const h = HYPHEN.exec(source);
+          // ">= 1.2.3" → ">=1.2.3", "~> 1.2" → "~1.2", "^ 1" → "^1"
+          const text = (h ? hyphenText(h, incPre) : source)
+            .replace(OP_SPACE, '$1$2$3')
+            .replace(/(\s?)~>?\s/g, '$1~')
+            .replace(/(\s?)\^\s/g, '$1^');
+          let comps = text.split(' ').flatMap((token) => {
+            let found;
+            try {
+              found = expand(token, z).map((t) => toComparator(t === gte0 ? '' : t));
+            } catch (error) {
+              if (!(error instanceof BadRange)) throw error;
+              throw new BadRange(error.kind, h ? hyphenHint(source, error.kind) : tokenHint(token, source, error.kind));
+            }
+            if (!h && /^\d+\.\d+\.\d+-\d+(\.\d+){0,2}$/.test(token)) notes.push(`${token} is a single prerelease version. For a range between two versions, put spaces around the dash: ${token.replace('-', ' - ')}.`);
+            return found;
+          });
+          if (comps.some(isNothing)) return { source, comps: [comps.find(isNothing)] };
+          // Drop repeats, and "any" when there is something more specific
+          const seen = new Map();
+          comps.forEach((c) => seen.set(compText(c), c));
+          if (seen.size > 1) seen.delete('');
+          comps = [...seen.values()];
+          return { source, comps };
+        });
+      } catch (error) {
+        if (error instanceof BadRange) return { error: error.message };
+        throw error;
+      }
+      if (sets.length > 1) {
+        const real = sets.filter((s) => !isNothing(s.comps[0]));
+        sets = real.length ? real : [sets[0]];
+        const any = sets.find((s) => s.comps.length === 1 && s.comps[0] === ANY);
+        if (any && sets.length > 1) {
+          notes.push(`“${any.source || '(empty)'}” allows any version, so the other alternatives don’t matter.`);
+          sets = [any];
+        }
+      }
+      return { sets, notes };
+    }
+
+    const OP = /^(\^|~>?|<=|>=|<|>|=)/;
+    function limitHint(text, kind) {
+      if (kind === 'big') return `“${text}” goes past ${MAX}, the largest number npm can handle.`;
+      if (kind === 'long') return `“${text}” makes a version longer than 256 characters.`;
+      return '';
+    }
+    function hyphenHint(source, kind) {
+      return limitHint(source, kind) || `“${source}”: write each end of a hyphen range as a plain version, like 1.2.3 - 2.3.4 or v1.2.3 - v2.3.4.`;
+    }
+    function tokenHint(token, source, kind) {
+      if (limitHint(token, kind)) return limitHint(token, kind);
+      if (token === '-' || / - /.test(source)) return `“${source}” isn’t a hyphen range. Use two versions with spaces around the dash and nothing else between the || bars, like 1.2.3 - 2.3.4.`;
+      if (/^(\^|~>?|<=|>=|<|>|=)$/.test(token)) return `“${token}” needs a version after it, like ${token}1.2.3.`;
+      if (/(^|[.^~<>=v])0\d/.test(token)) return `“${token}” has a number with a leading zero.`;
+      if (/^=[<>]/.test(token)) return `“${token}”: write ${token[1]}= rather than =${token[1]}.`;
+      const rest = token.replace(OP, '');
+      const op = token.slice(0, token.length - rest.length);
+      if (/^[v=]*[<>^~]/.test(rest)) return `“${token}” has more than one operator. Use one of ^, ~, >, >=, <, <= or =.`;
+      if (/^[v=]+\d/.test(rest) && !/^v?\d/.test(rest)) return `“${token}” has extra characters before the version. Write it like ${op}1.2.3 or ${op}v1.2.3.`;
+      if (/&&|,/.test(token)) return `“${token}”: write comparisons that must all hold with a space between them, like >=1.2.0 <2.0.0.`;
+      return `“${token}” isn’t a version or comparison npm understands. Try forms like 1.2.3, ^1.2, ~1.2.3, >=1.0.0, 1.x or 1.2.3 - 2.0.0.`;
+    }
+
+    const testComp = (c, v) => {
+      if (c === ANY) return true;
+      const d = compare(v, c.v);
+      return c.op === '>=' ? d >= 0 : c.op === '>' ? d > 0 : c.op === '<' ? d < 0 : c.op === '<=' ? d <= 0 : d === 0;
+    };
+    // { ok, failed: comparator that failed, prerelease: blocked by the prerelease rule }
+    function testSet(set, v, incPre) {
+      const failed = set.comps.find((c) => !testComp(c, v));
+      if (failed) return { ok: false, failed };
+      if (v.pre.length && !incPre) {
+        const allowed = set.comps.some((c) => c !== ANY && c.v.pre.length && base(c.v) === base(v));
+        if (!allowed) return { ok: false, prerelease: true };
+      }
+      return { ok: true };
+    }
+    const satisfies = (range, v, incPre) => range.sets.some((set) => testSet(set, v, incPre).ok);
+
+    // ---------- Next versions (npm version) ----------
+    function inc(v, release, id) {
+      const n = { ...v, pre: [...v.pre], build: [] };
+      const pre = () => {
+        if (!n.pre.length) n.pre = [0];
+        else {
+          let i = n.pre.length - 1;
+          for (; i >= 0; i -= 1) if (typeof n.pre[i] === 'number') { n.pre[i] += 1; break; }
+          if (i < 0) n.pre.push(0);
+        }
+        if (id) {
+          if (compareIds(n.pre[0], id) === 0) { if (Number.isNaN(Number(n.pre[1]))) n.pre = [id, 0]; }
+          else n.pre = [id, 0];
+        }
+      };
+      const step = (kind) => {
+        if (kind === 'major') { if (n.minor !== 0 || n.patch !== 0 || !n.pre.length) n.major += 1; n.minor = 0; n.patch = 0; n.pre = []; }
+        if (kind === 'minor') { if (n.patch !== 0 || !n.pre.length) n.minor += 1; n.patch = 0; n.pre = []; }
+        if (kind === 'patch') { if (!n.pre.length) n.patch += 1; n.pre = []; }
+      };
+      if (release === 'premajor') { n.pre = []; n.patch = 0; n.minor = 0; n.major += 1; pre(); }
+      else if (release === 'preminor') { n.pre = []; n.patch = 0; n.minor += 1; pre(); }
+      else if (release === 'prepatch') { n.pre = []; step('patch'); pre(); }
+      else if (release === 'prerelease') { if (!n.pre.length) step('patch'); pre(); }
+      else step(release);
+      if (n.major > MAX || n.minor > MAX || n.patch > MAX) return null;
+      return n;
+    }
+
+    // ---------- Plain words ----------
+    function words(c) {
+      if (c === ANY) return 'any version';
+      const t = format(c.v);
+      const lowest = c.v.pre.length === 1 && c.v.pre[0] === 0;
+      if (t === '0.0.0-0' && c.op === '<') return 'no version at all';
+      if (c.op === '>=') return lowest ? `${base(c.v)} or later, prereleases included` : `${t} or later`;
+      if (c.op === '>') return `later than ${t}`;
+      if (c.op === '<') return lowest ? `before ${base(c.v)} and its prereleases` : `earlier than ${t}`;
+      if (c.op === '<=') return `${t} or earlier`;
+      return `exactly ${t}`;
+    }
+    const join = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+    const cap = (s) => s[0].toUpperCase() + s.slice(1);
+
+    // Versions whose prereleases an alternative lets in. <X.Y.Z-0 can't let in any, so it doesn't count.
+    const preBases = (set) => [...new Set(set.comps.filter((c) => c !== ANY && c.v.pre.length && !(c.op === '<' && c.v.pre.length === 1 && c.v.pre[0] === 0)).map((c) => base(c.v)))];
+    function preNote(set, incPre) {
+      if (incPre) return '';
+      const bases = preBases(set);
+      if (bases.length) return `Prereleases only match if they’re prereleases of ${join(bases)}.`;
+      if (set.comps.length === 1 && isNothing(set.comps[0])) return '';
+      return 'Prerelease versions don’t match.';
+    }
+
+    // ---------- Page ----------
+    const $ = (id) => document.getElementById(id);
+    const store = {
+      get() { try { return JSON.parse(localStorage.getItem('semver-checker')) || {}; } catch { return {}; } },
+      set(value) { try { localStorage.setItem('semver-checker', JSON.stringify(value)); } catch { /* storage unavailable */ } },
+    };
+    const save = () => store.set({ range: $('range').value, versions: $('versions').value, includePre: $('include-pre').checked, version: $('version').value, preId: $('pre-id').value });
+
+    function setReading(el, input, text, error = false) {
+      el.textContent = text;
+      el.dataset.state = error ? 'error' : '';
+      if (input) input.setAttribute('aria-invalid', String(error));
+    }
+
+    let range = null;
+    function renderRange() {
+      const incPre = $('include-pre').checked;
+      const text = $('range').value;
+      const parsed = parseRange(text, incPre);
+      const list = $('meaning');
+      list.replaceChildren();
+      if (parsed.error) {
+        range = null;
+        setReading($('range-reading'), $('range'), parsed.error, true);
+        return;
+      }
+      range = parsed;
+      const normal = parsed.sets.map((s) => s.comps.map(compText).join(' ')).join(' || ');
+      setReading($('range-reading'), $('range'), [text.trim() ? `Reads as ${normal.trim() || '*'}.` : 'An empty range allows any version.', ...parsed.notes].join(' '));
+      parsed.sets.forEach((set, i) => {
+        const li = document.createElement('li');
+        li.className = 'alt';
+        const label = document.createElement('span');
+        label.className = 'alt__label';
+        label.textContent = parsed.sets.length > 1 ? `Alternative ${i + 1}${set.source ? `: ${set.source}` : ''}` : set.source || '(empty)';
+        const comps = document.createElement('code');
+        comps.className = 'alt__comps';
+        comps.textContent = set.comps.map(compText).join(' ') || '*';
+        const say = document.createElement('span');
+        say.className = 'alt__words';
+        say.textContent = `${cap(join(set.comps.map(words)))}.`;
+        li.append(label, comps, say);
+        const extra = [preNote(set, incPre)];
+        if (/(^|\s)\^0\./.test(set.source)) extra.push('On 0.x versions, ^ only allows changes after the first number that isn’t zero.');
+        extra.filter(Boolean).forEach((text2) => {
+          const note = document.createElement('span');
+          note.className = 'alt__note';
+          note.textContent = text2;
+          li.append(note);
+        });
+        list.append(li);
+      });
+    }
+
+    const splitList = (text) => text.split(/[\s,]+/).filter(Boolean);
+    let matches = [];
+    function renderVersions() {
+      const incPre = $('include-pre').checked;
+      const items = splitList($('versions').value).slice(0, 500);
+      const list = $('results');
+      list.replaceChildren();
+      matches = [];
+      if (!items.length) {
+        $('summary').textContent = 'Add some versions to check them against the range.';
+        return;
+      }
+      const parsed = items.map((text) => ({ text, v: parseVersion(text) }));
+      let best = null;
+      if (range) {
+        parsed.forEach((p) => {
+          if (p.v.error) return;
+          p.ok = satisfies(range, p.v, incPre);
+          if (p.ok) {
+            matches.push(p.text);
+            if (!best || compare(best.v, p.v) < 0) best = p;
+          }
+        });
+      }
+      parsed.forEach((p) => {
+        const li = document.createElement('li');
+        li.className = 'result';
+        const mark = document.createElement('span');
+        mark.className = 'result__mark';
+        mark.setAttribute('aria-hidden', 'true');
+        const version = document.createElement('code');
+        version.className = 'result__version';
+        version.textContent = p.text;
+        const why = document.createElement('span');
+        why.className = 'result__why';
+        if (p.v.error) {
+          li.dataset.state = 'bad';
+          mark.textContent = '!';
+          why.textContent = `Not a valid version: it ${p.v.error}.`;
+        } else if (!range) {
+          li.dataset.state = 'no';
+          mark.textContent = '·';
+          why.textContent = 'Fix the range to check this.';
+        } else if (p.ok) {
+          li.dataset.state = 'yes';
+          mark.textContent = '✓';
+          why.textContent = 'Matches.';
+          if (p === best && matches.length > 1) {
+            li.classList.add('is-best');
+            const tag = document.createElement('span');
+            tag.className = 'best-tag';
+            tag.textContent = 'highest';
+            version.append(tag);
+            why.textContent = 'Matches, and it’s the highest match.';
+          }
+        } else {
+          li.dataset.state = 'no';
+          mark.textContent = '✕';
+          why.textContent = reason(p.v, incPre);
+        }
+        li.append(mark, version, why);
+        list.append(li);
+      });
+      const valid = parsed.filter((p) => !p.v.error).length;
+      if (!range) $('summary').textContent = 'The range above has a problem, so nothing can be checked yet.';
+      else if (!valid) $('summary').textContent = 'None of these are valid versions.';
+      else {
+        $('summary').replaceChildren(`${matches.length} of ${valid} ${valid === 1 ? 'version matches' : 'versions match'}.`);
+        if (best) {
+          $('summary').append(matches.length > 1 ? ' The highest match is ' : ' The only match is ', Object.assign(document.createElement('strong'), { textContent: best.text }), '.');
+        }
+      }
+    }
+
+    function reason(v, incPre) {
+      const why = range.sets.map((set) => {
+        const r = testSet(set, v, incPre);
+        if (r.prerelease) {
+          const bases = preBases(set);
+          return `it’s a prerelease, and ${bases.length ? `only prereleases of ${join(bases)} can match` : 'prereleases don’t match here'}`;
+        }
+        return `it needs to be ${words(r.failed)}`;
+      });
+      if (why.length === 1) return `No: ${why[0]}.`;
+      return `No alternative matches: ${why.map((w, i) => `${i + 1}) ${w}`).join('; ')}.`;
+    }
+
+    // ---------- One version ----------
+    const RELEASES = [
+      ['major', 'Breaking change'], ['minor', 'New feature'], ['patch', 'Bug fix'],
+      ['premajor', 'Major prerelease'], ['preminor', 'Minor prerelease'], ['prepatch', 'Patch prerelease'], ['prerelease', 'Next prerelease'],
+    ];
+    const copyNote = $('copy-note');
+    function rowsInto(list, rows) {
+      list.replaceChildren(...rows.map(({ label, code, value, copy, text }) => {
+        const li = document.createElement('li');
+        li.className = 'row';
+        const name = document.createElement('span');
+        name.className = 'row__label';
+        name.append(label);
+        if (code) {
+          const c = document.createElement('code');
+          c.textContent = code;
+          name.append(' ', c);
+        }
+        const val = document.createElement('span');
+        val.className = `row__value${text ? ' row__value--text' : ''}`;
+        val.textContent = value;
+        li.append(name, val);
+        if (copy) {
+          const button = document.createElement('button');
+          button.className = 'btn';
+          button.type = 'button';
+          button.textContent = 'Copy';
+          button.setAttribute('aria-label', `Copy ${copy}`);
+          button.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(copy);
+              copyNote.textContent = `Copied ${copy}`;
+            } catch {
+              copyNote.textContent = 'Couldn’t copy. Select the version and copy it instead.';
+            }
+          });
+          li.append(button);
+        }
+        return li;
+      }));
+    }
+
+    function renderVersion() {
+      const text = $('version').value;
+      const v = parseVersion(text);
+      const idText = $('pre-id').value.trim();
+      const idOk = !idText || new RegExp(`^${PRE}$`).test(idText);
+      setReading($('pre-id-note'), $('pre-id'), idOk ? '' : 'A prerelease label uses letters, digits and hyphens, like beta or rc.', !idOk);
+      if (!text.trim()) {
+        setReading($('version-reading'), $('version'), 'Type a version like 1.4.0-beta.2.');
+        $('parts').replaceChildren();
+        $('bumps').replaceChildren();
+        return;
+      }
+      if (v.error) {
+        setReading($('version-reading'), $('version'), `That’s not a valid version: it ${v.error}.`, true);
+        $('parts').replaceChildren();
+        $('bumps').replaceChildren();
+        return;
+      }
+      const inRange = range ? (satisfies(range, v, $('include-pre').checked) ? 'It matches the range above.' : 'It doesn’t match the range above.') : '';
+      setReading($('version-reading'), $('version'), `Reads as ${format(v)}${v.build.length ? ` with build ${v.build.join('.')}` : ''}. ${inRange}`.trim());
+      rowsInto($('parts'), [
+        { label: 'Major', value: String(v.major) },
+        { label: 'Minor', value: String(v.minor) },
+        { label: 'Patch', value: String(v.patch) },
+        { label: 'Prerelease', value: v.pre.length ? v.pre.join('.') : 'None. This is a release.', text: !v.pre.length },
+        { label: 'Build', value: v.build.length ? `${v.build.join('.')} (ignored when comparing)` : 'None', text: true },
+      ]);
+      const id = idOk ? idText : '';
+      rowsInto($('bumps'), RELEASES.map(([release, label]) => {
+        const next = inc(v, release, id);
+        const value = next ? format(next) : 'Too big';
+        return { label, code: release, value, copy: next ? value : null };
+      }));
+    }
+
+    function renderAll() {
+      renderRange();
+      renderVersions();
+      renderVersion();
+      save();
+    }
+
+    ['range', 'versions', 'version', 'pre-id'].forEach((id) => $(id).addEventListener('input', () => { $('versions-note').textContent = ''; renderAll(); }));
+    $('include-pre').addEventListener('change', renderAll);
+    document.querySelectorAll('[data-range]').forEach((b) => b.addEventListener('click', () => { $('range').value = b.dataset.range; renderAll(); }));
+    $('sort').addEventListener('click', () => {
+      const items = splitList($('versions').value).map((text) => ({ text, v: parseVersion(text) }));
+      const good = items.filter((p) => !p.v.error).sort((a, b) => compareBuild(a.v, b.v));
+      const bad = items.filter((p) => p.v.error);
+      $('versions').value = [...good, ...bad].map((p) => p.text).join('\n');
+      renderAll();
+      $('versions-note').textContent = bad.length ? `Sorted from lowest to highest. ${bad.length === 1 ? 'One entry isn’t' : `${bad.length} entries aren’t`} valid and went to the end.` : 'Sorted from lowest to highest.';
+    });
+    $('copy-matches').addEventListener('click', async () => {
+      if (!matches.length) { $('versions-note').textContent = 'Nothing matches, so there’s nothing to copy.'; return; }
+      try {
+        await navigator.clipboard.writeText(matches.join('\n'));
+        $('versions-note').textContent = `Copied ${matches.length === 1 ? 'the match' : `${matches.length} matches`}.`;
+      } catch {
+        $('versions-note').textContent = 'Couldn’t copy. Your browser may have blocked the clipboard.';
+      }
+    });
+
+    // Start with the URL's range, the last session, or an example
+    const saved = store.get();
+    const params = new URLSearchParams(location.search);
+    $('range').value = params.get('range') ?? (typeof saved.range === 'string' ? saved.range : '^1.2.3');
+    $('versions').value = typeof saved.versions === 'string' ? saved.versions : ['1.2.2', '1.2.3', '1.2.10', '1.9.0', '1.10.0-rc.1', '2.0.0-beta.1', '2.0.0', '0.9.5'].join('\n');
+    $('include-pre').checked = saved.includePre === true;
+    $('version').value = typeof saved.version === 'string' ? saved.version : '1.4.0-beta.2';
+    $('pre-id').value = typeof saved.preId === 'string' ? saved.preId : 'beta';
+    renderAll();
+  })();
+  </script>
+</body>
+</html>
