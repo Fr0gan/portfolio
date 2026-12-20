@@ -45,6 +45,7 @@
     .side input[aria-invalid="true"] { border-color: var(--danger); }
     .swap { width: 44px; height: 44px; margin-bottom: 52px; padding: 0; font-size: 1.2rem; }
     .explain { padding: 10px 14px; border-radius: 8px; background: var(--surface-2); color: var(--muted); font-family: var(--font-mono); font-size: 0.88rem; overflow-wrap: anywhere; }
+    .warn { margin-top: 10px; color: var(--danger); font-size: 0.92rem; }
 
     .table-wrap { overflow-x: auto; margin-top: 16px; }
     table { width: 100%; border-collapse: collapse; }
@@ -90,6 +91,7 @@
         </div>
       </div>
       <p class="explain" id="explain" aria-live="polite"></p>
+      <p class="warn" id="warn" role="status" hidden></p>
     </section>
 
     <div class="table-wrap">
@@ -100,7 +102,7 @@
       </table>
     </div>
 
-    <p class="footnote">A Lab experiment, written in plain JavaScript. Every unit is defined by an exact factor to a base unit (meters, kilograms, liters and so on), and temperatures use their formulas. US customary volumes are used unless a unit says UK. A year is 365.25 days. A calorie is the 4.184-joule thermochemical calorie, so a kilocalorie is the Calorie on food labels, and pressures in mercury are at 0 °C. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/unit-converter" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+    <p class="footnote">A Lab experiment, written in plain JavaScript. Every unit is defined by an exact factor to a base unit (meters, kilograms, liters and so on), and temperatures use their formulas, with a warning for anything below absolute zero. US customary volumes are used unless a unit says UK. A year is 365.25 days. A calorie is the 4.184-joule thermochemical calorie, so a kilocalorie is the Calorie on food labels, and pressures in mercury are at 0 °C. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/unit-converter" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
   </main>
 
   <script>
@@ -152,6 +154,7 @@
     // Temperatures aren't a simple factor, so convert through Celsius
     const TO_C = { c: (v) => v, f: (v) => ((v - 32) * 5) / 9, k: (v) => v - 273.15 };
     const FROM_C = { c: (v) => v, f: (v) => (v * 9) / 5 + 32, k: (v) => v + 273.15 };
+    const ZERO_TEXT = { c: '−273.15 °C', f: '−459.67 °F', k: '0 K' };
 
     function convert(category, value, from, to) {
       if (category === 'temperature') return FROM_C[to](TO_C[from](value));
@@ -236,6 +239,12 @@
       const [a, b] = direction === 'from' ? [fromUnit.value, toUnit.value] : [toUnit.value, fromUnit.value];
       const base = Number.isNaN(value) ? NaN : value;
       target.value = Number.isNaN(base) ? '' : format(convert(category, base, a, b));
+
+      // Nothing can be colder than absolute zero: −273.15 °C, −459.67 °F or 0 K
+      const belowZero = category === 'temperature' && TO_C[a](base) < -273.15 - 1e-9;
+      if (belowZero) source.setAttribute('aria-invalid', 'true');
+      $('warn').hidden = !belowZero;
+      $('warn').textContent = belowZero ? `That’s colder than absolute zero (${ZERO_TEXT[a]}), the lowest temperature possible.` : '';
 
       // One-line explanation of the relationship
       const unitName = (u) => CATEGORIES[category].units.find((x) => x[0] === u)[1];

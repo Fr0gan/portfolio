@@ -29,6 +29,7 @@
       font-size: 0.98rem;
     }
     .inputs input:focus, .inputs select:focus, .single input:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .inputs input[aria-invalid="true"] { border-color: var(--danger); }
     .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
     .check { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-size: 0.92rem; cursor: pointer; }
 
@@ -97,7 +98,7 @@
         <h2 class="panel__title" id="add-title">Add or subtract time</h2>
         <label class="single">Starting date <input id="base" type="date" /></label>
         <div class="inputs">
-          <label>Amount <input id="amount" type="number" min="0" max="100000" step="1" inputmode="numeric" /></label>
+          <label>Amount <input id="amount" type="number" min="0" max="100000" step="1" inputmode="numeric" aria-describedby="add-sub" /></label>
           <label>Unit
             <select id="unit">
               <option value="days">Days</option>
@@ -127,7 +128,7 @@
       </section>
     </div>
 
-    <p class="footnote">A Lab experiment. Dates are handled in UTC so daylight saving changes never shift a day. Business days skip Saturdays and Sundays, and can also skip the 11 US federal holidays under today's rules. A holiday that falls on a Saturday is observed the Friday before, and one on a Sunday the Monday after. Juneteenth counts from 2021 and Martin Luther King Jr. Day from 1986. State and local holidays aren't included. Adding months keeps the day of the month where possible, so January 31 plus one month is the last day of February. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/date-calculator" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+    <p class="footnote">A Lab experiment. Dates are handled in UTC so daylight saving changes never shift a day. Business days skip Saturdays and Sundays, and can also skip the 11 US federal holidays under today's rules. A holiday that falls on a Saturday is observed the Friday before, and one on a Sunday the Monday after. Juneteenth counts from 2021 and Martin Luther King Jr. Day from 1986. State and local holidays aren't included. Adding months keeps the day of the month where possible, so January 31 plus one month is the last day of February. Dates use today’s calendar all the way back, and years before 1 AD are shown with BC. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/date-calculator" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
   </main>
 
   <script>
@@ -135,7 +136,13 @@
     const DAY = 86400000;
     const $ = (id) => document.getElementById(id);
     const number = new Intl.NumberFormat('en-US');
-    const longDate = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    // Years before 1 AD need the era, or 6 BC would show as a plain "6"
+    const withEra = (options) => {
+      const plain = new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' });
+      const bc = new Intl.DateTimeFormat('en-US', { ...options, era: 'short', timeZone: 'UTC' });
+      return { format: (date) => (date.getUTCFullYear() < 1 ? bc : plain).format(date) };
+    };
+    const longDate = withEra({ weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
     const plural = (n, word) => `${number.format(n)} ${word}${n === 1 ? '' : 's'}`;
 
     // All dates are UTC midnights, so subtraction always gives whole days.
@@ -237,7 +244,7 @@
     }
 
     // "Thanksgiving Day (Nov 26, 2026), Christmas Day (observed Dec 24, 2027) and 3 more"
-    const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    const shortDate = withEra({ month: 'short', day: 'numeric', year: 'numeric' });
     const listFormat = new Intl.ListFormat('en-US', { type: 'conjunction' });
     function describeHolidays(holidays) {
       const named = holidays.slice(0, holidays.length > 4 ? 3 : 4).map((h) => `${h.name} (${h.observed ? 'observed ' : ''}${shortDate.format(h.date)})`);
@@ -318,12 +325,24 @@
     }
 
     let direction = 1;
+    const MAX_AMOUNT = 100000;
     function updateAdd() {
       const base = parse($('base').value);
-      const amount = Math.round(Number($('amount').value));
-      if (!base || !Number.isFinite(amount) || amount < 0 || $('amount').value === '') {
+      const amountText = $('amount').value;
+      const amount = Math.round(Number(amountText));
+      // A number field reports "" for text it can't read, so check its own validity too
+      const unreadable = $('amount').validity.badInput;
+      const tooBig = Number.isFinite(amount) && amount > MAX_AMOUNT;
+      $('amount').setAttribute('aria-invalid', String(unreadable || tooBig || (amountText !== '' && !(amount >= 0))));
+      if (tooBig) {
+        // Bigger amounts can run past the dates a browser can show, and business days are counted one at a time
         $('add-result').textContent = '—';
-        $('add-sub').textContent = 'Pick a date and enter an amount.';
+        $('add-sub').textContent = `Enter an amount from 0 to ${number.format(MAX_AMOUNT)}.`;
+        return;
+      }
+      if (!base || !Number.isFinite(amount) || amount < 0 || amountText === '') {
+        $('add-result').textContent = '—';
+        $('add-sub').textContent = unreadable || amount < 0 ? `Enter an amount from 0 to ${number.format(MAX_AMOUNT)}.` : 'Pick a date and enter an amount.';
         return;
       }
       const n = amount * direction;
@@ -335,6 +354,11 @@
       else if (unit === 'months') result = addMonths(base, n);
       else if (unit === 'years') result = addMonths(base, n * 12);
       else result = addBusinessDays(base, n, skipHolidays);
+      if (Number.isNaN(result.getTime())) {
+        $('add-result').textContent = '—';
+        $('add-sub').textContent = 'That’s outside the range of dates a browser can work with.';
+        return;
+      }
 
       const unitName = { days: 'day', business: 'business day', weeks: 'week', months: 'month', years: 'year' }[unit];
       $('add-result').textContent = longDate.format(result);
