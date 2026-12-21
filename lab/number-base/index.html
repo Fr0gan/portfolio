@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Use the light/dark choice saved on the homepage -->
+  <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+  <title>Number Base Converter | Logan Loftus</title>
+  <meta name="description" content="Convert whole numbers between binary, octal, decimal, hex and any base up to 36, see their two's complement bits from 8 to 128 bits, and look inside how a decimal is stored as a floating-point number." />
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../projects/projects.css" />
+  <style>
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 900px; }
+    .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .panel__title { font-family: var(--font-head); font-size: 1.1rem; }
+    .panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+    .panel__hint, .note { color: var(--muted); font-size: 0.9rem; }
+    .note:empty { display: none; }
+    code { font-family: var(--font-mono); font-size: 0.92em; }
+
+    .entry-row { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 12px; }
+    .entry-row .entry { flex: 1 1 260px; }
+    .read-as { display: grid; gap: 6px; }
+    .read-as label { color: var(--muted); font-size: 0.85rem; font-weight: 500; }
+    .read-as__controls { display: flex; gap: 8px; }
+    .read-as .select { min-height: 3.2rem; }
+    .entry, .small-input {
+      width: 100%;
+      padding: 10px 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-mono);
+    }
+    .entry { min-height: 3.2rem; font-size: 1.15rem; }
+    .small-input { width: 5.5rem; min-height: 3.2rem; font-size: 1rem; }
+    .entry:focus, .small-input:focus, .select:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .entry[aria-invalid="true"], .small-input[aria-invalid="true"] { border-color: var(--danger); }
+    .reading { min-height: 1.4em; color: var(--muted); font-size: 0.92rem; overflow-wrap: anywhere; }
+    .reading[data-state="error"] { color: var(--danger); }
+
+    .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--muted); font-size: 0.86rem; }
+    .chips button {
+      padding: 4px 11px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    .chips button:hover { border-color: var(--border-strong); }
+
+    .rows { display: grid; list-style: none; }
+    .rows:empty { display: none; }
+    .row { display: grid; grid-template-columns: 11rem minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; padding: 9px 0; border-top: 1px solid var(--border); }
+    .row:first-child { border-top: 0; }
+    .row__label { color: var(--muted); font-size: 0.9rem; }
+    .row__label code { font-size: 0.82rem; }
+    .row__label .select { margin-left: 4px; padding: 3px 6px; font-size: 0.85rem; }
+    .row__value { min-width: 0; font-family: var(--font-mono); font-size: 0.95rem; overflow-wrap: anywhere; }
+    .row__value--text { font-family: var(--font-body); }
+    .row .btn { padding: 5px 12px; font-size: 0.85rem; }
+
+    .fit { font-size: 0.95rem; }
+    .fit[data-state="wrap"] { color: var(--danger); }
+    .bits { display: flex; flex-wrap: wrap; gap: 10px 14px; }
+    .bits:empty { display: none; }
+    .byte { display: grid; gap: 3px; }
+    .byte__bits { display: flex; gap: 2px; }
+    .byte__label { color: var(--muted); font-family: var(--font-mono); font-size: 0.7rem; text-align: center; }
+    .bit {
+      width: 28px;
+      height: 32px;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: var(--surface);
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    .bit[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--text); font-weight: 500; }
+    .bit:hover { border-color: var(--border-strong); }
+    .bit:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .bit--top { box-shadow: inset 0 -2px 0 var(--danger); }
+
+    .fields { display: flex; flex-wrap: wrap; gap: 8px; }
+    .fields:empty { display: none; }
+    .fld { display: grid; gap: 4px; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+    .fld--sign { background: color-mix(in srgb, var(--danger) 9%, transparent); }
+    .fld--exp { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+    .fld--frac { flex: 1 1 16rem; background: color-mix(in srgb, var(--success) 9%, transparent); }
+    .fld__bits { font-family: var(--font-mono); font-size: 0.92rem; letter-spacing: 0.04em; overflow-wrap: anywhere; }
+    .fld__name { color: var(--muted); font-size: 0.78rem; font-weight: 500; }
+
+    @media (max-width: 640px) {
+      .row { grid-template-columns: minmax(0, 1fr) auto; }
+      .row__value { grid-column: 1 / -1; grid-row: 2; }
+      .bit { width: 30px; height: 34px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="../../index.html">← Back to portfolio</a>
+    <span class="topbar__title">Lab · Number Base Converter</span>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>Number Base Converter</h1>
+      <p>Convert whole numbers of any size between binary, octal, decimal, hex and any base up to 36. See the two's complement bits from 8 to 128 bits and flip them one at a time. You can also look inside how a decimal like 0.1 is really stored as a floating-point number.</p>
+    </div>
+
+    <div class="stack">
+      <section class="panel" aria-labelledby="num-title">
+        <h2 class="panel__title" id="num-title"><label for="num">Whole number</label></h2>
+        <div class="entry-row">
+          <input class="entry" id="num" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="2200" aria-describedby="num-reading" />
+          <div class="read-as">
+            <label for="in-base">Read it as</label>
+            <div class="read-as__controls">
+              <select class="select" id="in-base">
+                <option value="auto">Auto (0x, 0b, 0o)</option>
+                <option value="10">Decimal</option>
+                <option value="16">Hex</option>
+                <option value="2">Binary</option>
+                <option value="8">Octal</option>
+                <option value="other">Other base</option>
+              </select>
+              <input class="small-input" id="other-base" type="number" min="2" max="36" step="1" inputmode="numeric" aria-label="Base, from 2 to 36" hidden />
+            </div>
+          </div>
+        </div>
+        <p class="reading" id="num-reading" role="status"></p>
+        <div class="chips" role="group" aria-label="Example numbers">
+          <span>Try</span>
+          <button type="button" data-num="255">255</button>
+          <button type="button" data-num="-42">-42</button>
+          <button type="button" data-num="0xDEADBEEF">0xDEADBEEF</button>
+          <button type="button" data-num="0b1010_0101">0b1010_0101</button>
+          <button type="button" data-num="0o755">0o755</button>
+          <button type="button" data-num="18446744073709551615">2⁶⁴ − 1</button>
+        </div>
+        <ul class="rows" id="outputs" aria-label="The number in other bases"></ul>
+        <p class="note" id="copy-note" role="status"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="bits-title">
+        <div class="panel-head">
+          <h2 class="panel__title" id="bits-title">Bits</h2>
+          <div class="segmented" role="group" aria-label="Width in bits">
+            <button type="button" data-width="auto" aria-pressed="true">Auto</button>
+            <button type="button" data-width="8" aria-pressed="false">8</button>
+            <button type="button" data-width="16" aria-pressed="false">16</button>
+            <button type="button" data-width="32" aria-pressed="false">32</button>
+            <button type="button" data-width="64" aria-pressed="false">64</button>
+            <button type="button" data-width="128" aria-pressed="false">128</button>
+          </div>
+        </div>
+        <p class="fit" id="fit" role="status"></p>
+        <ul class="rows" id="bit-rows" aria-label="The bits read different ways"></ul>
+        <div class="bits" id="bits" role="group" aria-label="Bits, highest first. Press a bit to flip it."></div>
+      </section>
+
+      <section class="panel" aria-labelledby="float-title">
+        <div class="panel-head">
+          <h2 class="panel__title" id="float-title"><label for="float">Floating point</label></h2>
+          <div class="segmented" role="group" aria-label="Precision">
+            <button type="button" data-precision="64" aria-pressed="true">Double, 64-bit</button>
+            <button type="button" data-precision="32" aria-pressed="false">Single, 32-bit</button>
+          </div>
+        </div>
+        <input class="entry" id="float" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="400" aria-describedby="float-reading" />
+        <p class="reading" id="float-reading" role="status"></p>
+        <div class="chips" role="group" aria-label="Example decimals">
+          <span>Try</span>
+          <button type="button" data-float="0.1">0.1</button>
+          <button type="button" data-float="0.30000000000000004">0.30000000000000004</button>
+          <button type="button" data-float="16777217">16777217</button>
+          <button type="button" data-float="1e100">1e100</button>
+          <button type="button" data-float="5e-324">5e-324</button>
+          <button type="button" data-float="-0">-0</button>
+          <button type="button" data-float="Infinity">Infinity</button>
+        </div>
+        <div class="fields" id="fields" aria-label="The bits by field"></div>
+        <ul class="rows" id="float-rows" aria-label="What the bits mean"></ul>
+        <p class="note" id="float-copy-note" role="status"></p>
+      </section>
+    </div>
+
+    <p class="footnote">A Lab experiment, written in plain JavaScript with BigInt, so whole numbers can be as long as 2,000 digits without losing precision. Negative numbers are stored as two's complement: in 8 bits, −1 is 11111111. A number too big for the chosen width keeps only its lowest bits, as casting to a smaller integer type does in C, Java or Rust. Floats follow IEEE 754, the format JavaScript, Python and most hardware use. The stored value is shown exactly, digit for digit, and single precision is rounded straight from what you type, not through a double. The shortest decimal is the fewest digits that read back as the same float, which is what JavaScript and Python print. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/number-base" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+  </main>
+
+  <script>
+  (() => {
+    // ---------- Integers ----------
+    const DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz';
+    const PREFIX = { 2: '0b', 8: '0o', 16: '0x' };
+    const NAMES = { 2: 'binary', 8: 'octal', 10: 'decimal', 16: 'hex' };
+    const MAX_DIGITS = 2000;
+    const WIDTHS = [8, 16, 32, 64, 128];
+    const baseName = (b) => NAMES[b] || `base ${b}`;
+    const digitRange = (b) => {
+      if (b <= 10) return b === 2 ? '0 and 1' : `0 to ${b - 1}`;
+      return `0 to 9 and a to ${DIGITS[b - 1]}`;
+    };
+
+    // Reads a whole number. base is 'auto' or 2–36.
+    // Returns { value: BigInt, base, prefix, upper } or { empty } or { error }
+    function parseInteger(text, base) {
+      let s = text.trim();
+      if (!s) return { empty: true };
+      let negative = false;
+      if (/^[-+−]/.test(s)) {
+        negative = s[0] !== '+';
+        s = s.slice(1).trimStart();
+      }
+      let b = base === 'auto' ? 10 : base;
+      let prefix = '';
+      const m = /^0([xbo])/i.exec(s);
+      if (m) {
+        const pb = { x: 16, b: 2, o: 8 }[m[1].toLowerCase()];
+        // In hex, "0b1" is just the digits 0, b and 1
+        if (base === 'auto' || base === pb) {
+          b = pb;
+          prefix = s.slice(0, 2);
+          s = s.slice(2);
+        }
+      }
+      // Spaces, _, commas and ' can separate digit groups
+      const digits = s.replace(/[\s_,']/g, '');
+      if (!digits) return { error: prefix ? `Add some digits after ${prefix}.` : 'Type some digits.' };
+      if (/^\d*\.\d*$/.test(digits) && b === 10) return { error: 'This part works with whole numbers. For a fraction, try the floating point section below.' };
+      if (digits.length > MAX_DIGITS) return { error: `That’s more than ${MAX_DIGITS.toLocaleString('en-US')} digits.` };
+      const lower = digits.toLowerCase();
+      for (const ch of lower) {
+        const d = DIGITS.indexOf(ch);
+        if (d < 0 || d >= b) {
+          if (base === 'auto' && b === 10 && /^[0-9a-f]+$/.test(lower)) {
+            return { error: `“${digits}” has letters, so it isn’t decimal. If it’s hex, write 0x${digits} or choose Hex.` };
+          }
+          const shown = /\s/.test(ch) ? 'a space' : `“${ch}”`;
+          return { error: `${shown} isn’t a ${baseName(b)} digit. ${baseName(b)[0].toUpperCase()}${baseName(b).slice(1)} uses ${digitRange(b)}.` };
+        }
+      }
+      // Build the value in chunks, so long inputs stay fast
+      const B = BigInt(b);
+      let value = 0n;
+      const CHUNK = 8;
+      for (let i = 0; i < lower.length; i += CHUNK) {
+        const part = lower.slice(i, i + CHUNK);
+        let n = 0;
+        for (const ch of part) n = n * b + DIGITS.indexOf(ch);
+        value = value * B ** BigInt(part.length) + BigInt(n);
+      }
+      return { value: negative ? -value : value, base: b, prefix, upper: /[A-Z]/.test(digits) && !/[a-z]/.test(digits) };
+    }
+
+    // "11010110" → "1101 0110", grouping from the right
+    function group(s, size, sep) {
+      const out = [];
+      for (let i = s.length; i > 0; i -= size) out.unshift(s.slice(Math.max(0, i - size), i));
+      return out.join(sep);
+    }
+    const abs = (n) => (n < 0n ? -n : n);
+    const bitLength = (n) => (n === 0n ? 0 : n.toString(2).length);
+    // Fewest bits that hold n: unsigned when n ≥ 0, two's complement when n < 0
+    const bitsNeeded = (n) => (n >= 0n ? Math.max(1, bitLength(n)) : bitLength(-n - 1n) + 1);
+    const autoWidth = (n) => WIDTHS.find((w) => w >= bitsNeeded(n)) || null;
+    const fits = (n, w) => (n >= 0n ? n < 1n << BigInt(w) : n >= -(1n << BigInt(w - 1)));
+    // The lowest w bits, as two's complement
+    const pattern = (n, w) => {
+      const size = 1n << BigInt(w);
+      return ((n % size) + size) % size;
+    };
+    const asSigned = (p, w) => ((p >> BigInt(w - 1)) & 1n ? p - (1n << BigInt(w)) : p);
+    // The number written in base b, in the style it was typed
+    function writeAs(n, b, prefix = '', upper = false) {
+      const digits = abs(n).toString(b);
+      return `${n < 0n ? '-' : ''}${prefix}${upper ? digits.toUpperCase() : digits}`;
+    }
+    function bytesOf(p, w) {
+      const hex = p.toString(16).padStart(w / 4, '0');
+      return hex.match(/../g);
+    }
+
+    // ---------- Floats ----------
+    const FORMATS = {
+      64: { total: 64, expBits: 11, fracBits: 52, bias: 1023 },
+      32: { total: 32, expBits: 8, fracBits: 23, bias: 127 },
+    };
+    const MAX_SINGLE = 3.4028234663852886e38;
+
+    function bitsOf(x, precision) {
+      const view = new DataView(new ArrayBuffer(8));
+      if (precision === 32) {
+        view.setFloat32(0, x);
+        return BigInt(view.getUint32(0));
+      }
+      view.setFloat64(0, x);
+      return view.getBigUint64(0);
+    }
+    function fromBits(bits, precision) {
+      const view = new DataView(new ArrayBuffer(8));
+      if (precision === 32) {
+        view.setUint32(0, Number(bits));
+        return view.getFloat32(0);
+      }
+      view.setBigUint64(0, bits);
+      return view.getFloat64(0);
+    }
+
+    function floatParts(x, precision) {
+      const f = FORMATS[precision];
+      const bits = bitsOf(x, precision);
+      const sign = Number(bits >> BigInt(f.total - 1));
+      const exp = Number((bits >> BigInt(f.fracBits)) & ((1n << BigInt(f.expBits)) - 1n));
+      const frac = bits & ((1n << BigInt(f.fracBits)) - 1n);
+      const top = 2 ** f.expBits - 1;
+      const kind = exp === top ? (frac ? 'nan' : 'infinity') : exp === 0 ? (frac ? 'subnormal' : 'zero') : 'normal';
+      return { ...f, bits, sign, exp, frac, kind };
+    }
+
+    // An exact decimal is { n: BigInt, scale } meaning n / 10^scale
+    function exactOf(x, precision) {
+      const p = floatParts(x, precision);
+      const M = p.kind === 'normal' ? (1n << BigInt(p.fracBits)) + p.frac : p.frac;
+      const E = (p.kind === 'normal' ? p.exp : 1) - p.bias - p.fracBits;
+      const n = E >= 0 ? M << BigInt(E) : M * 5n ** BigInt(-E);
+      // BigInt has no −0, so the sign is kept separately for negative zero
+      return { n: p.sign ? -n : n, scale: Math.max(0, -E), negative: !!p.sign };
+    }
+    function exactText({ n, scale, negative = false }) {
+      let digits = abs(n).toString().padStart(scale + 1, '0');
+      let text = scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits;
+      if (scale) text = text.replace(/0+$/, '').replace(/\.$/, '');
+      return `${n < 0n || (n === 0n && negative) ? '-' : ''}${text}`;
+    }
+    function compareExact(a, b) {
+      const scale = Math.max(a.scale, b.scale);
+      const x = a.n * 10n ** BigInt(scale - a.scale);
+      const y = b.n * 10n ** BigInt(scale - b.scale);
+      return x === y ? 0 : x > y ? 1 : -1;
+    }
+    function subtractExact(a, b) {
+      const scale = Math.max(a.scale, b.scale);
+      return { n: a.n * 10n ** BigInt(scale - a.scale) - b.n * 10n ** BigInt(scale - b.scale), scale };
+    }
+
+    // Reads a decimal like 0.1, -2.5e-3, Infinity or NaN.
+    // Returns { value, exact, nonzero, special } or { empty } or { error }.
+    // exact is null when there are too many digits to compare one by one.
+    function parseDecimal(text) {
+      const s = text.trim().replace(/[\s_,]/g, '');
+      if (!s) return { empty: true };
+      if (/^[-+]?(inf|infinity|∞)$/i.test(s)) return { value: s[0] === '-' ? -Infinity : Infinity, exact: null, special: true };
+      if (/^[-+]?nan$/i.test(s)) return { value: NaN, exact: null, special: true };
+      const m = /^([-+]?)(\d*)(?:\.(\d*))?(?:e([-+]?\d+))?$/i.exec(s);
+      if (!m || !(m[2] || m[3])) {
+        if (/^[-+]?0x/i.test(s)) return { error: 'Type a decimal like 0.1 or 1e-7. For hex, use the whole number section above.' };
+        return { error: 'Type a decimal like 0.1, -2.5 or 6.02e23, or Infinity or NaN.' };
+      }
+      const negative = m[1] === '-';
+      const value = Number(s);
+      const whole = m[2] || '';
+      const fraction = m[3] || '';
+      const exp = m[4] ? Number(m[4]) : 0;
+      let exact = null;
+      if (whole.length + fraction.length <= 800 && Math.abs(exp) <= 2000) {
+        let n = BigInt(whole + fraction || '0');
+        let scale = fraction.length - exp;
+        if (scale < 0) {
+          n *= 10n ** BigInt(-scale);
+          scale = 0;
+        }
+        exact = { n: negative ? -n : n, scale };
+      }
+      return { value, exact, nonzero: /[1-9]/.test(whole + fraction), special: false };
+    }
+
+    // The next float toward +Infinity (dir 1) or −Infinity (dir −1)
+    function neighbor(x, dir, precision) {
+      if (Number.isNaN(x)) return NaN;
+      if (x === dir * Infinity) return x;
+      if (x === 0) return dir * (precision === 32 ? 2 ** -149 : 2 ** -1074);
+      const bits = bitsOf(x, precision);
+      return fromBits((x > 0) === (dir > 0) ? bits + 1n : bits - 1n, precision);
+    }
+
+    // Rounds what was typed to the nearest float. Doubles come straight from Number().
+    // For singles, rounding to a double first can land exactly halfway between two singles
+    // when the typed number wasn't, so that one case is settled with the exact digits.
+    function toFloat(parsed, precision) {
+      const x = parsed.value;
+      if (precision === 64) return x;
+      const f = Math.fround(x);
+      if (!parsed.exact || !Number.isFinite(x) || f === x) return f;
+      const ax = Math.abs(x);
+      const af = Math.abs(f);
+      const TOP = 2 ** 128;     // the next power of two past the largest single
+      let lo;
+      let hi;
+      if (af === Infinity) [lo, hi] = [MAX_SINGLE, TOP];
+      else if (af < ax) [lo, hi] = [af, af === MAX_SINGLE ? TOP : neighbor(af, 1, 32)];
+      else [lo, hi] = [neighbor(af, -1, 32), af];
+      const mid = (lo + hi) / 2;     // exact: a single plus half a step fits in a double
+      if (mid !== ax) return f;
+      const typed = { n: abs(parsed.exact.n), scale: parsed.exact.scale };
+      const side = compareExact(typed, exactOf(mid, 64));
+      if (side === 0) return f;      // a true tie, which fround already broke toward even
+      const pick = side > 0 ? hi : lo;
+      return Math.sign(x) * (pick === TOP ? Infinity : pick);
+    }
+
+    // The shortest decimal that reads back as the same float. Doubles get this from String().
+    // For singles, the closest of the shortest candidates wins, and an exact tie goes to the even
+    // last digit, the same rule JavaScript uses for doubles.
+    function shortest(x, precision) {
+      if (precision === 64 || !Number.isFinite(x) || x === 0) return Object.is(x, -0) ? '-0' : String(x);
+      const a = Math.abs(x);
+      const target = exactOf(a, 64);
+      const distance = (d, exp) => {
+        const diff = subtractExact(exp >= 0 ? { n: d * 10n ** BigInt(exp), scale: 0 } : { n: d, scale: -exp }, target);
+        return { n: abs(diff.n), scale: diff.scale };
+      };
+      for (let p = 1; p <= 9; p += 1) {
+        const [m, e] = a.toExponential(p - 1).split('e');
+        const digits = BigInt(m.replace('.', ''));
+        const exp = Number(e) - (p - 1);
+        let best = null;
+        for (const d of [digits - 1n, digits, digits + 1n]) {
+          if (d <= 0n || Math.fround(Number(`${d}e${exp}`)) !== a) continue;
+          const gap = distance(d, exp);
+          const order = best && compareExact(gap, best.gap);
+          if (!best || order < 0 || (order === 0 && d % 2n === 0n)) best = { d, gap };
+        }
+        if (best) return `${x < 0 ? '-' : ''}${String(Number(`${best.d}e${exp}`))}`;
+      }
+      return String(x);
+    }
+
+    // 5.55 × 10⁻¹⁸ for long numbers, plain digits for short ones
+    const SUPER = { '-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
+    function readable(exact) {
+      const text = exactText(exact).replace('-', '');
+      if (text.length <= 16) return text;
+      const digits = abs(exact.n).toString();
+      let power = digits.length - 1 - exact.scale;
+      let lead = Number(`${digits.slice(0, 15)}e${-(Math.min(15, digits.length) - 1)}`).toPrecision(3);
+      if (lead.startsWith('10')) {
+        lead = '1.00';
+        power += 1;
+      }
+      return `${lead} × 10${String(power).replace(/./g, (c) => SUPER[c])}`;
+    }
+    const sci = (x) => readable(exactOf(Math.abs(x), 64));
+
+    // ---------- Page ----------
+    const $ = (id) => document.getElementById(id);
+    const number = new Intl.NumberFormat('en-US');
+    const store = {
+      get() { try { return JSON.parse(localStorage.getItem('number-base')) || {}; } catch { return {}; } },
+      set(value) { try { localStorage.setItem('number-base', JSON.stringify(value)); } catch { /* storage unavailable */ } },
+    };
+    let width = 'auto';
+    let precision = 64;
+    // While bits are being flipped, keep the grid's width and the signed or unsigned reading steady
+    let stickyWidth = null;
+    let stickySigned = null;
+    let outBase = 36;
+    const save = () => store.set({ num: $('num').value, base: $('in-base').value, other: $('other-base').value, width, outBase, float: $('float').value, precision });
+
+    function setReading(el, input, text, error = false) {
+      el.textContent = text;
+      el.dataset.state = error ? 'error' : '';
+      input.setAttribute('aria-invalid', String(error));
+    }
+
+    function copyButton(value, label, note) {
+      const button = document.createElement('button');
+      button.className = 'btn';
+      button.type = 'button';
+      button.textContent = 'Copy';
+      button.setAttribute('aria-label', `Copy ${label}`);
+      button.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          note.textContent = `Copied ${label.length > 60 ? `${label.slice(0, 57)}…` : label}`;
+        } catch {
+          note.textContent = 'Couldn’t copy. Select the text and copy it instead.';
+        }
+      });
+      return button;
+    }
+    // rows: { label: Node[] | string, value, copy?: [text, name], text?: true }
+    function rowsInto(list, rows, note) {
+      list.replaceChildren(...rows.map((row) => {
+        const li = document.createElement('li');
+        li.className = 'row';
+        const name = document.createElement('span');
+        name.className = 'row__label';
+        name.append(...[].concat(row.label));
+        const value = document.createElement('span');
+        value.className = `row__value${row.text ? ' row__value--text' : ''}`;
+        value.textContent = row.value;
+        li.append(name, value);
+        if (row.copy) li.append(copyButton(row.copy[0], row.copy[1], note));
+        return li;
+      }));
+    }
+    const codeEl = (text) => Object.assign(document.createElement('code'), { textContent: text });
+
+    function inputBase() {
+      const v = $('in-base').value;
+      if (v === 'auto') return 'auto';
+      if (v === 'other') {
+        const b = Number($('other-base').value);
+        return Number.isInteger(b) && b >= 2 && b <= 36 ? b : null;
+      }
+      return Number(v);
+    }
+
+    let current = null;    // { value, base, prefix, upper } for the bit grid
+    function renderNumber() {
+      $('other-base').hidden = $('in-base').value !== 'other';
+      const base = inputBase();
+      $('other-base').setAttribute('aria-invalid', String(base === null));
+      current = null;
+      const parsed = base === null ? { error: 'Choose a base from 2 to 36.' } : parseInteger($('num').value, base);
+      if (parsed.empty || parsed.error) {
+        setReading($('num-reading'), $('num'), parsed.error || 'Type a whole number, like 255, -42 or 0xff.', !!parsed.error && base !== null);
+        $('outputs').replaceChildren();
+        renderBits();
+        return;
+      }
+      current = parsed;
+      const n = parsed.value;
+      const how = parsed.prefix ? `Read as ${baseName(parsed.base)} because of the ${parsed.prefix.toLowerCase()} prefix.` : `Read as ${baseName(parsed.base)}.`;
+      const digitCount = abs(n).toString(10).length;
+      setReading($('num-reading'), $('num'), `${how} ${parsed.base === 10 ? '' : `That’s ${digitCount > 40 ? `a ${number.format(digitCount)}-digit number` : n.toString(10)} in decimal. `}It needs ${number.format(bitsNeeded(n))} ${bitsNeeded(n) === 1 ? 'bit' : 'bits'}${n < 0n ? ' as two’s complement' : ''}.`);
+
+      const select = document.createElement('select');
+      select.className = 'select';
+      select.setAttribute('aria-label', 'Other base to show');
+      for (let b = 2; b <= 36; b += 1) select.append(new Option(String(b), String(b), false, b === outBase));
+      select.addEventListener('change', () => { outBase = Number(select.value); renderNumber(); save(); $(`base-select`).focus(); });
+      select.id = 'base-select';
+      const sign = n < 0n ? '-' : '';
+      const show = (b, size, sep) => `${sign}${group(abs(n).toString(b), size, sep)}`;
+      rowsInto($('outputs'), [
+        { label: ['Binary ', codeEl('base 2')], value: show(2, 4, ' '), copy: [writeAs(n, 2, '0b'), 'the binary number'] },
+        { label: ['Octal ', codeEl('base 8')], value: show(8, 3, ' '), copy: [writeAs(n, 8, '0o'), 'the octal number'] },
+        { label: ['Decimal ', codeEl('base 10')], value: show(10, 3, ','), copy: [n.toString(10), 'the decimal number'] },
+        { label: ['Hex ', codeEl('base 16')], value: show(16, 4, ' '), copy: [writeAs(n, 16, '0x'), 'the hex number'] },
+        { label: ['Base', select], value: writeAs(n, outBase), copy: [writeAs(n, outBase), `the base ${outBase} number`] },
+      ], $('copy-note'));
+      renderBits();
+    }
+
+    function renderBits() {
+      document.querySelectorAll('[data-width]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.width === String(width))));
+      const grid = $('bits');
+      if (!current) {
+        $('fit').textContent = 'The bits appear once there’s a valid whole number above.';
+        $('fit').dataset.state = '';
+        $('bit-rows').replaceChildren();
+        grid.replaceChildren();
+        return;
+      }
+      const n = current.value;
+      const w = width === 'auto' ? stickyWidth || autoWidth(n) : Number(width);
+      const need = bitsNeeded(n);
+      if (!w) {
+        $('fit').textContent = `This number needs ${number.format(need)} bits, more than the 128 shown here. Pick a width to see its lowest bits.`;
+        $('fit').dataset.state = '';
+        $('bit-rows').replaceChildren();
+        grid.replaceChildren();
+        return;
+      }
+      const p = pattern(n, w);
+      const signed = asSigned(p, w);
+      const fitsHere = fits(n, w);
+      if (!fitsHere) {
+        const kept = n < 0n ? signed : p;
+        $('fit').textContent = `${n.toString(10).length > 30 ? 'This number' : n.toString(10)} needs ${number.format(need)} bits, so it doesn’t fit in ${w}. Keeping the lowest ${w} bits, as a cast to ${w === 8 ? 'an' : 'a'} ${w}-bit type does, leaves ${kept}.`;
+        $('fit').dataset.state = 'wrap';
+      } else if (n >= 0n && signed < 0n) {
+        $('fit').textContent = `Fits in ${w} bits as an unsigned number. Read as signed, the top bit makes it negative: ${signed}.`;
+        $('fit').dataset.state = '';
+      } else {
+        $('fit').textContent = `Fits in ${w} bits${n < 0n ? ' as a signed (two’s complement) number' : ''}.`;
+        $('fit').dataset.state = '';
+      }
+      const bytes = bytesOf(p, w);
+      const hex = `0x${p.toString(16).padStart(w / 4, '0')}`;
+      rowsInto($('bit-rows'), [
+        { label: 'Unsigned', value: p.toString(10), copy: [p.toString(10), 'the unsigned value'] },
+        { label: 'Signed (two’s complement)', value: signed.toString(10), copy: [signed.toString(10), 'the signed value'] },
+        { label: `Hex, ${w} bits`, value: hex, copy: [hex, `the ${w}-bit hex`] },
+        { label: 'Bytes, big-endian', value: bytes.join(' '), copy: [bytes.join(' '), 'the big-endian bytes'] },
+        { label: 'Bytes, little-endian', value: [...bytes].reverse().join(' '), copy: [[...bytes].reverse().join(' '), 'the little-endian bytes'] },
+      ], $('copy-note'));
+
+      const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.bit : undefined;
+      const binary = p.toString(2).padStart(w, '0');
+      const groups = [];
+      for (let byte = w / 8 - 1; byte >= 0; byte -= 1) {
+        const box = document.createElement('div');
+        box.className = 'byte';
+        const row = document.createElement('div');
+        row.className = 'byte__bits';
+        for (let i = byte * 8 + 7; i >= byte * 8; i -= 1) {
+          const on = binary[w - 1 - i] === '1';
+          const bit = document.createElement('button');
+          bit.type = 'button';
+          bit.className = `bit${i === w - 1 ? ' bit--top' : ''}`;
+          bit.dataset.bit = String(i);
+          bit.setAttribute('aria-pressed', String(on));
+          bit.title = i === w - 1 ? `Bit ${i}, the sign bit when read as signed` : `Bit ${i}, worth ${(1n << BigInt(i)).toString()}`;
+          const label = document.createElement('span');
+          label.className = 'sr-only';
+          label.textContent = `Bit ${i}, `;
+          bit.append(label, on ? '1' : '0');
+          bit.addEventListener('click', () => flip(i, w));
+          row.append(bit);
+        }
+        const caption = document.createElement('span');
+        caption.className = 'byte__label';
+        caption.setAttribute('aria-hidden', 'true');
+        caption.textContent = `${byte * 8 + 7}–${byte * 8}`;
+        box.append(row, caption);
+        groups.push(box);
+      }
+      grid.replaceChildren(...groups);
+      if (focused !== undefined) {
+        const again = grid.querySelector(`[data-bit="${focused}"]`);
+        if (again) again.focus();
+      }
+    }
+
+    // Flip one bit and write the result back in the base and style it was typed in.
+    // Bits from a negative number are read as signed, others as unsigned, until something new is typed.
+    function flip(i, w) {
+      const p = pattern(current.value, w) ^ (1n << BigInt(i));
+      if (stickySigned === null) stickySigned = current.value < 0n;
+      const next = stickySigned ? asSigned(p, w) : p;
+      if (width === 'auto') stickyWidth = w;
+      $('num').value = writeAs(next, current.base, current.prefix, current.upper);
+      renderNumber();
+      save();
+    }
+
+    function renderFloat() {
+      document.querySelectorAll('[data-precision]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.precision) === precision)));
+      const text = $('float').value;
+      const parsed = parseDecimal(text);
+      if (parsed.empty || parsed.error) {
+        setReading($('float-reading'), $('float'), parsed.error || 'Type a decimal like 0.1 to see how it’s stored.', !!parsed.error);
+        $('fields').replaceChildren();
+        $('float-rows').replaceChildren();
+        return;
+      }
+      const x = toFloat(parsed, precision);
+      const p = floatParts(x, precision);
+      const name = precision === 64 ? 'double' : 'single';
+      const typed = text.trim().length > 40 ? 'what you typed' : text.trim();
+      let reading;
+      if (Number.isNaN(x)) reading = 'NaN means “not a number”, the result of things like 0 ÷ 0.';
+      else if (!Number.isFinite(x)) {
+        reading = parsed.special
+          ? `${x < 0 ? '−' : ''}Infinity has its own bit pattern: every exponent bit set and a fraction of zero.`
+          : `${typed} is too big for a ${name}, so it becomes ${x < 0 ? '−' : ''}Infinity.`;
+      } else if (x === 0 && parsed.nonzero) reading = `${typed} is too small for a ${name}, so it rounds to ${p.sign ? '−' : ''}0.`;
+      else if (!parsed.exact) reading = `Stored as the ${name} nearest ${typed}.`;
+      else {
+        const diff = subtractExact(exactOf(x, precision), parsed.exact);
+        reading = diff.n === 0n ? `A ${name} holds ${typed} exactly.` : `A ${name} can’t hold ${typed} exactly. The nearest one is ${readable(diff)} ${diff.n > 0n ? 'more' : 'less'}.`;
+      }
+      setReading($('float-reading'), $('float'), reading);
+
+      const bin = p.bits.toString(2).padStart(p.total, '0');
+      const field = (cls, bits, label) => {
+        const box = document.createElement('div');
+        box.className = `fld fld--${cls}`;
+        const b = document.createElement('span');
+        b.className = 'fld__bits';
+        b.textContent = group(bits, 4, ' ');
+        const l = document.createElement('span');
+        l.className = 'fld__name';
+        l.textContent = label;
+        box.append(b, l);
+        return box;
+      };
+      $('fields').replaceChildren(
+        field('sign', bin[0], 'Sign, 1 bit'),
+        field('exp', bin.slice(1, 1 + p.expBits), `Exponent, ${p.expBits} bits`),
+        field('frac', bin.slice(1 + p.expBits), `Fraction, ${p.fracBits} bits`),
+      );
+
+      const KIND = {
+        normal: 'Normal number',
+        subnormal: 'Subnormal: smaller than the normal range, so it has fewer significant bits',
+        zero: p.sign ? 'Negative zero, which equals 0 but keeps its sign' : 'Zero',
+        infinity: p.sign ? 'Negative infinity' : 'Infinity',
+        nan: 'Not a number (NaN)',
+      };
+      const hexBits = `0x${p.bits.toString(16).toUpperCase().padStart(p.total / 4, '0')}`;
+      const rows = [
+        { label: 'Kind', value: KIND[p.kind], text: true },
+        { label: 'Bits in hex', value: hexBits, copy: [hexBits, `the bits ${hexBits}`] },
+        { label: 'Sign', value: p.sign ? '1, negative' : '0, positive', text: true },
+      ];
+      if (p.kind === 'normal') {
+        const power = p.exp - p.bias;
+        const significand = exactText({ n: ((1n << BigInt(p.fracBits)) + p.frac) * 5n ** BigInt(p.fracBits), scale: p.fracBits });
+        rows.push(
+          { label: 'Exponent', value: `${p.exp} − ${p.bias} = ${String(power).replace('-', '−')}`, text: true },
+          { label: 'Significand', value: `1.fraction = ${significand}` },
+          { label: 'Value', value: `${p.sign ? '−' : ''}${significand} × 2${String(power).replace(/./g, (c) => SUPER[c])}` },
+        );
+      } else if (p.kind === 'subnormal' || p.kind === 'zero') {
+        rows.push({ label: 'Exponent', value: `All zeros, so there’s no leading 1 and the power is ${String(1 - p.bias).replace('-', '−')}`, text: true });
+      } else {
+        rows.push({ label: 'Exponent', value: `All ones, which marks ${p.kind === 'nan' ? 'NaN' : 'infinity'}`, text: true });
+      }
+      if (Number.isFinite(x)) {
+        const stored = exactText(exactOf(x, precision));
+        const short = shortest(x, precision);
+        const up = neighbor(x, 1, precision);
+        const down = neighbor(x, -1, precision);
+        const away = x >= 0 ? up : down;
+        rows.push(
+          { label: 'Stored value, exactly', value: stored, copy: [stored, 'the exact stored value'] },
+          { label: 'Shortest decimal', value: short, copy: [short, short] },
+          { label: 'Next float up', value: Number.isFinite(up) ? shortest(up, precision) : 'Infinity', text: !Number.isFinite(up) },
+          { label: 'Next float down', value: Number.isFinite(down) ? shortest(down, precision) : '−Infinity', text: !Number.isFinite(down) },
+          { label: 'Step size here', value: Number.isFinite(away) ? `${sci(away - x)}, the gap to the next float away from zero` : `None: this is the ${x > 0 ? 'largest' : 'most negative'} finite ${name}`, text: true },
+        );
+      }
+      rowsInto($('float-rows'), rows, $('float-copy-note'));
+    }
+
+    const unstick = () => { stickyWidth = null; stickySigned = null; };
+    $('num').addEventListener('input', () => { unstick(); $('copy-note').textContent = ''; renderNumber(); save(); });
+    $('in-base').addEventListener('change', () => { unstick(); renderNumber(); save(); });
+    $('other-base').addEventListener('input', () => { unstick(); renderNumber(); save(); });
+    document.querySelectorAll('[data-num]').forEach((b) => b.addEventListener('click', () => {
+      $('num').value = b.dataset.num;
+      $('in-base').value = 'auto';
+      unstick();
+      renderNumber();
+      save();
+    }));
+    document.querySelectorAll('[data-width]').forEach((b) => b.addEventListener('click', () => {
+      width = b.dataset.width === 'auto' ? 'auto' : Number(b.dataset.width);
+      unstick();
+      renderBits();
+      save();
+    }));
+    $('float').addEventListener('input', () => { $('float-copy-note').textContent = ''; renderFloat(); save(); });
+    document.querySelectorAll('[data-precision]').forEach((b) => b.addEventListener('click', () => { precision = Number(b.dataset.precision); renderFloat(); save(); }));
+    document.querySelectorAll('[data-float]').forEach((b) => b.addEventListener('click', () => { $('float').value = b.dataset.float; renderFloat(); save(); }));
+
+    // Start with the last session, or examples
+    const saved = store.get();
+    $('num').value = typeof saved.num === 'string' ? saved.num : '-42';
+    $('in-base').value = ['auto', '10', '16', '2', '8', 'other'].includes(saved.base) ? saved.base : 'auto';
+    $('other-base').value = typeof saved.other === 'string' && saved.other ? saved.other : '36';
+    width = WIDTHS.includes(saved.width) ? saved.width : 'auto';
+    outBase = Number.isInteger(saved.outBase) && saved.outBase >= 2 && saved.outBase <= 36 ? saved.outBase : 36;
+    $('float').value = typeof saved.float === 'string' ? saved.float : '0.1';
+    precision = saved.precision === 32 ? 32 : 64;
+    renderNumber();
+    renderFloat();
+  })();
+  </script>
+</body>
+</html>
