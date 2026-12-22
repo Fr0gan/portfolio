@@ -49,6 +49,7 @@
     .chip[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--text); }
     .check { display: inline-flex; align-items: center; gap: 8px; min-height: 2.5rem; font-size: 0.92rem; cursor: pointer; }
     .hint { color: var(--muted); font-size: 0.86rem; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
     .error { color: var(--danger); font-size: 0.9rem; }
 
     .people { display: grid; gap: 8px; list-style: none; }
@@ -167,7 +168,7 @@
             <div class="group">
               <span class="group__label" id="people-label">People</span>
               <ul class="people" id="people" aria-labelledby="people-label"></ul>
-              <div><button class="btn" id="add-person" type="button">Add a person</button></div>
+              <div class="actions"><button class="btn" id="add-person" type="button" aria-describedby="people-limit">Add a person</button><span class="hint" id="people-limit" hidden>You can split between up to 20 people.</span></div>
             </div>
             <div class="group">
               <span class="group__label" id="items-label">Items</span>
@@ -188,7 +189,7 @@
       </section>
     </div>
 
-    <p class="footnote">A Lab experiment, written in plain JavaScript. Everything is worked out in whole cents. Food, tax and tip are each rounded with the largest remainder method: everyone gets their share rounded down, and the leftover cents go to the people whose shares were rounded down the most, so the columns always add up to the bill. Your bill is remembered in this browser. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/bill-splitter" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+    <p class="footnote">A Lab experiment, written in plain JavaScript. Everything is worked out in whole cents. Food, tax and tip are each rounded with the largest remainder method: everyone gets their share rounded down, and the leftover cents go to the people whose shares were rounded down the most, so the columns always add up to the bill. Shared dishes are added up as exact fractions before anything is rounded, so nobody pays more than a cent over their exact share of the food, however many dishes they split. Your bill is remembered in this browser. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/bill-splitter" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
   </main>
 
   <script>
@@ -197,6 +198,7 @@
     const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
     const dollars = (cents) => money.format(cents / 100);
     const uid = () => Math.random().toString(36).slice(2, 9);
+    const MAX_PEOPLE = 20;
     // "$1,234.50" and "12" both work; anything else is NaN
     const parseMoney = (text) => {
       const cleaned = String(text).replace(/[$,%\s]/g, '');
@@ -228,17 +230,20 @@
       return { ...SAMPLE(), ...saved };
     })();
 
-    // Largest remainder: share whole cents in proportion to weights so they add up to total exactly
+    // Largest remainder: share whole cents in proportion to weights so they add up to total exactly.
+    // Weights are BigInts, so the shares are exact however many items there are.
     function apportion(totalCents, weights) {
-      const sum = weights.reduce((a, b) => a + b, 0);
+      const sum = weights.reduce((a, b) => a + b, 0n);
       if (!sum) return weights.map(() => 0);
-      const exact = weights.map((w) => (totalCents * w) / sum);
-      const floors = exact.map(Math.floor);
-      let left = totalCents - floors.reduce((a, b) => a + b, 0);
-      const order = exact.map((x, i) => [x - floors[i], i]).sort((p, q) => q[0] - p[0] || p[1] - q[1]);
-      for (let k = 0; left > 0; k += 1, left -= 1) floors[order[k % order.length][1]] += 1;
-      return floors;
+      const total = BigInt(totalCents);
+      const shares = weights.map((w) => total * w / sum);
+      const order = weights.map((w, i) => [total * w % sum, i]).sort((p, q) => (q[0] > p[0]) - (q[0] < p[0]) || p[1] - q[1]);
+      let left = Number(total - shares.reduce((a, b) => a + b, 0n));
+      const out = shares.map(Number);
+      for (let k = 0; left > 0; k += 1, left -= 1) out[order[k][1]] += 1;
+      return out;
     }
+    const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 
     function charges(subtotalCents) {
       const taxValue = parseMoney(state.tax || '0');
@@ -262,30 +267,37 @@
         if (bad.length) return { bad };
         const food = Math.round(subtotal * 100);
         // Split the whole total at once, so nobody pays more than a cent above anyone else
-        const totals = apportion(food + c.tax + c.tip, Array.from({ length: count }, () => 1));
+        const totals = apportion(food + c.tax + c.tip, Array.from({ length: count }, () => 1n));
         return { food, ...c, rows: totals.map((total, i) => ({ name: `Person ${i + 1}`, total })) };
       }
       const bad = [];
       const people = state.people;
       if (!people.length) return { bad: ['people'] };
-      const shares = people.map(() => 0);
-      let food = 0;
+      const priced = [];
       state.items.forEach((item, index) => {
+        if (String(item.price).trim() === '') return;   // no price yet, like the 0.00 placeholder says
         const price = parseMoney(item.price);
         if (!(price >= 0) || price > 1e5) { bad.push(`item-${index}`); return; }
-        const cents = Math.round(price * 100);
-        food += cents;
         // No one picked means everyone shares it
         const who = item.who.filter((id) => people.some((p) => p.id === id));
-        const sharers = who.length ? who : people.map((p) => p.id);
-        // Each item is split in whole cents too, so its parts add up to its price
-        const parts = apportion(cents, sharers.map(() => 1));
-        sharers.forEach((id, k) => { shares[people.findIndex((p) => p.id === id)] += parts[k]; });
+        priced.push({ cents: Math.round(price * 100), sharers: who.length ? who : people.map((p) => p.id) });
+      });
+      // Add up each person's exact share of the food as fractions over one denominator, then round
+      // once, so nobody pays more than a cent over their exact share however many dishes they split
+      const denominator = priced.reduce((l, it) => (l / gcd(l, it.sharers.length)) * it.sharers.length, 1);
+      const weights = people.map(() => 0n);
+      let food = 0;
+      priced.forEach(({ cents, sharers }) => {
+        food += cents;
+        const part = BigInt(cents) * BigInt(denominator / sharers.length);
+        sharers.forEach((id) => { weights[people.findIndex((p) => p.id === id)] += part; });
       });
       const c = charges(food);
       if (!c) bad.push('charges');
       if (bad.length) return { bad };
-      return { food, ...c, rows: combine(people, shares, apportion(c.tax, shares), apportion(c.tip, shares)) };
+      // With no food priced yet, a tax amount (and any tip on it) is split evenly rather than lost
+      const extras = food ? weights : people.map(() => 1n);
+      return { food, ...c, rows: combine(people, apportion(food, weights), apportion(c.tax, extras), apportion(c.tip, extras)) };
     }
 
     const combine = (people, food, tax, tip) => people.map((p, i) => ({ name: p.name.trim() || `Person ${i + 1}`, food: food[i], tax: tax[i], tip: tip[i], total: food[i] + tax[i] + tip[i] }));
@@ -326,6 +338,9 @@
         li.append(input, remove);
         list.append(li);
       });
+      const full = state.people.length >= MAX_PEOPLE;
+      $('add-person').disabled = full;
+      $('people-limit').hidden = !full;
     }
 
     function renderItems() {
@@ -403,6 +418,7 @@
 
     function update() {
       store.set(state);
+      $('note').textContent = '';   // a "Copied" note is about the numbers before this change
       document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === state.mode)));
       document.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== state.mode; });
       const tipNumber = parseMoney(state.tip);
@@ -438,8 +454,10 @@
         p.textContent = 'Fix the highlighted fields to see the split.';
         out.append(p);
         lastSummary = '';
+        $('copy').disabled = true;
         return;
       }
+      $('copy').disabled = false;
       error.hidden = true;
       const { food, tax, tip, rows } = result;
       const total = food + tax + tip;
@@ -511,7 +529,7 @@
     document.querySelectorAll('[data-tip]').forEach((b) => b.addEventListener('click', () => { state.tip = b.dataset.tip; $('tip').value = b.dataset.tip; update(); }));
     document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { state.mode = b.dataset.mode; update(); }));
     $('add-person').addEventListener('click', () => {
-      if (state.people.length >= 20) return;
+      if (state.people.length >= MAX_PEOPLE) return;
       state.people.push({ id: uid(), name: '' });
       renderPeople();
       renderItems();
