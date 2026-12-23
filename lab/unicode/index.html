@@ -1,0 +1,1157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Use the light/dark choice saved on the homepage -->
+  <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+  <title>Unicode Inspector | Logan Loftus</title>
+  <meta name="description" content="Paste text to find hidden characters, look-alike letters, direction tricks and garbled encodings, clean them up, and see every character's code point, name and bytes." />
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../projects/projects.css" />
+  <style>
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 960px; }
+    .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .panel__title { font-family: var(--font-head); font-size: 1.1rem; }
+    .panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+    .panel__hint, .note { color: var(--muted); font-size: 0.9rem; }
+    .note:empty { display: none; }
+    .btn--small { padding: 5px 12px; font-size: 0.85rem; }
+
+    .entry {
+      width: 100%;
+      min-height: 8.5rem;
+      padding: 12px 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+      font-size: 1.02rem;
+      line-height: 1.6;
+      resize: vertical;
+    }
+    .entry:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+
+    .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--muted); font-size: 0.86rem; }
+    .chips button {
+      padding: 4px 11px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 0.84rem;
+      cursor: pointer;
+    }
+    .chips button:hover { border-color: var(--border-strong); }
+
+    .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .stats div { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+    .stats dt { color: var(--muted); font-family: var(--font-mono); font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; }
+    .stats dd { font-family: var(--font-head); font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+    .findings { display: grid; gap: 8px; list-style: none; }
+    .finding {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: start;
+      gap: 8px 14px;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--border-strong);
+      border-radius: 8px;
+    }
+    .finding[data-level="danger"] { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 6%, transparent); }
+    .finding[data-level="warn"] { border-left-color: var(--warning); background: color-mix(in srgb, var(--warning) 8%, transparent); }
+    .finding[data-level="ok"] { border-left-color: var(--success); background: color-mix(in srgb, var(--success) 7%, transparent); }
+    .finding__title { font-weight: 600; }
+    .finding__detail { margin-top: 2px; color: var(--muted); font-size: 0.92rem; }
+    .finding__list { margin-top: 6px; font-family: var(--font-mono); font-size: 0.78rem; overflow-wrap: anywhere; }
+    .finding__actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; }
+    .fix-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 0.92rem; }
+
+    .view {
+      min-height: 3.5rem;
+      max-height: 22rem;
+      overflow: auto;
+      padding: 10px 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface);
+      font-size: 1.08rem;
+      line-height: 2.1;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .view:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .ch { border-radius: 3px; cursor: pointer; }
+    .ch:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+    .ch[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 20%, transparent); box-shadow: 0 0 0 2px var(--accent); }
+    .ch--nl::after { content: "\A"; white-space: pre; }
+    .ch--look, .ch--styled { text-decoration: underline wavy var(--warning); text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
+    .ch--nfc { text-decoration: underline dotted var(--accent); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+    .ch--moji { background: color-mix(in srgb, var(--danger) 15%, transparent); }
+    .badge {
+      display: inline-block;
+      margin: 0 1px;
+      padding: 0 4px;
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--warning) 28%, var(--surface));
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      line-height: 1.55;
+      letter-spacing: 0.02em;
+      vertical-align: 0.15em;
+      white-space: nowrap;
+    }
+    .badge--bidi, .badge--control { background: color-mix(in srgb, var(--danger) 24%, var(--surface)); }
+    .badge--space { background: color-mix(in srgb, var(--accent) 20%, var(--surface)); }
+    .badge--plain { background: var(--surface-2); color: var(--muted); }
+    .badge--tags { white-space: normal; }
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; list-style: none; color: var(--muted); font-size: 0.82rem; }
+    .legend li { display: flex; align-items: center; gap: 6px; }
+    .legend .ch { cursor: default; color: var(--text); font-size: 0.95rem; }
+
+    .detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-top: 6px; border-top: 1px solid var(--border); }
+    .detail__head { display: flex; align-items: center; gap: 14px; padding-top: 8px; }
+    .glyph {
+      display: grid;
+      place-items: center;
+      flex: none;
+      min-width: 4.4rem;
+      max-width: 60%;
+      min-height: 4.4rem;
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface-2);
+      font-size: 2.3rem;
+      line-height: 1.15;
+      overflow-wrap: anywhere;
+    }
+    .glyph .badge { font-size: 0.8rem; }
+    .detail__title { font-weight: 600; }
+    .detail__sub { color: var(--muted); font-size: 0.88rem; }
+    .cps { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    .cps th, .cps td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    .cps th:last-child, .cps td:last-child { padding-right: 0; }
+    .cps thead th { color: var(--muted); font-family: var(--font-mono); font-size: 0.7rem; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; }
+    .cps tbody th { font-weight: 400; white-space: nowrap; }
+    .cp-glyph { display: inline-block; min-width: 1.6em; margin-right: 6px; font-size: 1.1rem; }
+    @media (min-width: 641px) { .cps thead th:nth-child(2) { width: 100%; } }   /* the name gets the room, the codes stay compact */
+    .cp-code, .cp-bytes { font-family: var(--font-mono); font-size: 0.85rem; }
+    .cp-bytes { white-space: nowrap; }
+    .cp-name { display: block; font-family: var(--font-mono); font-size: 0.84rem; overflow-wrap: anywhere; }
+    .cp-desc { display: block; }
+    .cp-kind { display: block; color: var(--muted); font-size: 0.82rem; }
+    .notes { display: grid; gap: 4px; padding-left: 1.2rem; font-size: 0.94rem; }
+    .notes:empty { display: none; }
+    .rows { display: grid; list-style: none; }
+    .row { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; padding: 8px 0; border-top: 1px solid var(--border); }
+    .row:first-child { border-top: 0; }
+    .row__label { color: var(--muted); font-size: 0.9rem; }
+    .row__value { min-width: 0; font-family: var(--font-mono); font-size: 0.88rem; overflow-wrap: anywhere; }
+    .row__value--none { color: var(--muted); font-family: var(--font-body); }
+
+    @media (max-width: 640px) {
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .finding { grid-template-columns: minmax(0, 1fr); }
+      .finding__actions { justify-content: start; }
+      .row { grid-template-columns: minmax(0, 1fr) auto; }
+      .row__value { grid-column: 1 / -1; grid-row: 2; }
+      .cp-bytes { white-space: normal; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="../../index.html">← Back to portfolio</a>
+    <span class="topbar__title">Lab · Unicode Inspector</span>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>Unicode Inspector</h1>
+      <p>Paste any text to see what's really in it. It finds invisible characters, letters from other alphabets that only look Latin, direction tricks and garbled encodings, cleans them up in one click, and shows every character's code point, name and bytes.</p>
+    </div>
+
+    <div class="stack">
+      <section class="panel" aria-labelledby="text-title">
+        <div class="panel-head">
+          <h2 class="panel__title" id="text-title"><label for="text">Your text</label></h2>
+          <button class="btn btn--small" id="copy-text" type="button">Copy text</button>
+        </div>
+        <textarea class="entry" id="text" rows="5" maxlength="200000" spellcheck="false" autocomplete="off"></textarea>
+        <div class="chips" role="group" aria-label="Examples">
+          <span aria-hidden="true">Try</span>
+          <button type="button" data-example="hidden">Hidden characters</button>
+          <button type="button" data-example="lookalike">Look-alikes</button>
+          <button type="button" data-example="direction">Direction trick</button>
+          <button type="button" data-example="mojibake">Garbled text</button>
+          <button type="button" data-example="accents">Accents</button>
+          <button type="button" data-example="emoji">Emoji</button>
+          <button type="button" data-example="tags">Hidden message</button>
+        </div>
+        <dl class="stats">
+          <div><dt>Characters</dt><dd id="n-graphemes">0</dd></div>
+          <div><dt>Code points</dt><dd id="n-codepoints">0</dd></div>
+          <div><dt>UTF-16 units</dt><dd id="n-utf16">0</dd></div>
+          <div><dt>UTF-8 bytes</dt><dd id="n-utf8">0</dd></div>
+        </dl>
+        <p class="note" id="text-note" role="status"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="findings-title">
+        <h2 class="panel__title" id="findings-title">What's in it</h2>
+        <ul class="findings" id="findings"></ul>
+        <div class="fix-bar" id="fix-bar" hidden>
+          <span id="fix-text" role="status"></span>
+          <button class="btn btn--small" id="undo" type="button">Undo</button>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="chars-title">
+        <div class="panel-head">
+          <h2 class="panel__title" id="chars-title">Character by character</h2>
+          <p class="panel__hint" id="view-hint">Click a character, or use the arrow keys, to see what it is.</p>
+        </div>
+        <div class="view" id="view" role="listbox" tabindex="0" aria-labelledby="chars-title" aria-describedby="view-hint"></div>
+        <p class="note" id="view-note"></p>
+        <ul class="legend" aria-label="Key">
+          <li><span class="badge" aria-hidden="true">ZWSP</span> Hidden</li>
+          <li><span class="badge badge--bidi" aria-hidden="true">RLO</span> Changes direction</li>
+          <li><span class="badge badge--space" aria-hidden="true">NBSP</span> Unusual space</li>
+          <li><span class="ch ch--look" aria-hidden="true">а</span> Look-alike</li>
+          <li><span class="ch ch--nfc" aria-hidden="true">é</span> Not normalized</li>
+          <li><span class="ch ch--moji" aria-hidden="true">Ã©</span> Garbled</li>
+        </ul>
+        <div class="detail" id="detail"></div>
+        <p class="sr-only" id="live" aria-live="polite"></p>
+      </section>
+    </div>
+
+    <p class="footnote">A Lab experiment, written in plain JavaScript. Characters are split the way people see them with the browser's <code>Intl.Segmenter</code>, and categories and scripts come from the browser's own Unicode data, so a very new emoji can show as unassigned in an older browser. Names are built in for about 900 common characters plus every Hangul syllable and CJK ideograph; anything else is described by its category and script. Look-alikes are flagged in words that mix Latin with Cyrillic or Greek letters. Garbled text is spotted as UTF-8 that was read as Windows-1252, and only sequences that decode cleanly are fixed. It checks up to 200,000 characters, and your text stays in this browser. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/unicode" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+  </main>
+
+  <script>
+  (() => {
+    const $ = (id) => document.getElementById(id);
+
+    // ---------- Characters ----------
+    // Official names of common characters, generated from the Unicode Character Database
+    const NAME_DATA = [
+      [0x20, 'SPACE|EXCLAMATION MARK|QUOTATION MARK|NUMBER SIGN|DOLLAR SIGN|PERCENT SIGN|AMPERSAND|APOSTROPHE|LEFT PARENTHESIS|RIGHT PARENTHESIS|ASTERISK|PLUS SIGN|COMMA|HYPHEN-MINUS|FULL STOP|SOLIDUS|DIGIT ZERO|DIGIT ONE|DIGIT TWO|DIGIT THREE|DIGIT FOUR|DIGIT FIVE|DIGIT SIX|DIGIT SEVEN|DIGIT EIGHT|DIGIT NINE|COLON|SEMICOLON|LESS-THAN SIGN|EQUALS SIGN|GREATER-THAN SIGN|QUESTION MARK|COMMERCIAL AT|L:A|L:B|L:C|L:D|L:E|L:F|L:G|L:H|L:I|L:J|L:K|L:L|L:M|L:N|L:O|L:P|L:Q|L:R|L:S|L:T|L:U|L:V|L:W|L:X|L:Y|L:Z|LEFT SQUARE BRACKET|REVERSE SOLIDUS|RIGHT SQUARE BRACKET|CIRCUMFLEX ACCENT|LOW LINE|GRAVE ACCENT|l:A|l:B|l:C|l:D|l:E|l:F|l:G|l:H|l:I|l:J|l:K|l:L|l:M|l:N|l:O|l:P|l:Q|l:R|l:S|l:T|l:U|l:V|l:W|l:X|l:Y|l:Z|LEFT CURLY BRACKET|VERTICAL LINE|RIGHT CURLY BRACKET|TILDE'],
+      [0xA0, 'NO-BREAK SPACE|INVERTED EXCLAMATION MARK|CENT SIGN|POUND SIGN|CURRENCY SIGN|YEN SIGN|BROKEN BAR|SECTION SIGN|DIAERESIS|COPYRIGHT SIGN|FEMININE ORDINAL INDICATOR|LEFT-POINTING DOUBLE ANGLE QUOTATION MARK|NOT SIGN|SOFT HYPHEN|REGISTERED SIGN|MACRON|DEGREE SIGN|PLUS-MINUS SIGN|SUPERSCRIPT TWO|SUPERSCRIPT THREE|ACUTE ACCENT|MICRO SIGN|PILCROW SIGN|MIDDLE DOT|CEDILLA|SUPERSCRIPT ONE|MASCULINE ORDINAL INDICATOR|RIGHT-POINTING DOUBLE ANGLE QUOTATION MARK|VULGAR FRACTION ONE QUARTER|VULGAR FRACTION ONE HALF|VULGAR FRACTION THREE QUARTERS|INVERTED QUESTION MARK|L:A WITH GRAVE|L:A WITH ACUTE|L:A WITH CIRCUMFLEX|L:A WITH TILDE|L:A WITH DIAERESIS|L:A WITH RING ABOVE|L:AE|L:C WITH CEDILLA|L:E WITH GRAVE|L:E WITH ACUTE|L:E WITH CIRCUMFLEX|L:E WITH DIAERESIS|L:I WITH GRAVE|L:I WITH ACUTE|L:I WITH CIRCUMFLEX|L:I WITH DIAERESIS|L:ETH|L:N WITH TILDE|L:O WITH GRAVE|L:O WITH ACUTE|L:O WITH CIRCUMFLEX|L:O WITH TILDE|L:O WITH DIAERESIS|MULTIPLICATION SIGN|L:O WITH STROKE|L:U WITH GRAVE|L:U WITH ACUTE|L:U WITH CIRCUMFLEX|L:U WITH DIAERESIS|L:Y WITH ACUTE|L:THORN|l:SHARP S|l:A WITH GRAVE|l:A WITH ACUTE|l:A WITH CIRCUMFLEX|l:A WITH TILDE|l:A WITH DIAERESIS|l:A WITH RING ABOVE|l:AE|l:C WITH CEDILLA|l:E WITH GRAVE|l:E WITH ACUTE|l:E WITH CIRCUMFLEX|l:E WITH DIAERESIS|l:I WITH GRAVE|l:I WITH ACUTE|l:I WITH CIRCUMFLEX|l:I WITH DIAERESIS|l:ETH|l:N WITH TILDE|l:O WITH GRAVE|l:O WITH ACUTE|l:O WITH CIRCUMFLEX|l:O WITH TILDE|l:O WITH DIAERESIS|DIVISION SIGN|l:O WITH STROKE|l:U WITH GRAVE|l:U WITH ACUTE|l:U WITH CIRCUMFLEX|l:U WITH DIAERESIS|l:Y WITH ACUTE|l:THORN|l:Y WITH DIAERESIS|L:A WITH MACRON|l:A WITH MACRON|L:A WITH BREVE|l:A WITH BREVE|L:A WITH OGONEK|l:A WITH OGONEK|L:C WITH ACUTE|l:C WITH ACUTE|L:C WITH CIRCUMFLEX|l:C WITH CIRCUMFLEX|L:C WITH DOT ABOVE|l:C WITH DOT ABOVE|L:C WITH CARON|l:C WITH CARON|L:D WITH CARON|l:D WITH CARON|L:D WITH STROKE|l:D WITH STROKE|L:E WITH MACRON|l:E WITH MACRON|L:E WITH BREVE|l:E WITH BREVE|L:E WITH DOT ABOVE|l:E WITH DOT ABOVE|L:E WITH OGONEK|l:E WITH OGONEK|L:E WITH CARON|l:E WITH CARON|L:G WITH CIRCUMFLEX|l:G WITH CIRCUMFLEX|L:G WITH BREVE|l:G WITH BREVE|L:G WITH DOT ABOVE|l:G WITH DOT ABOVE|L:G WITH CEDILLA|l:G WITH CEDILLA|L:H WITH CIRCUMFLEX|l:H WITH CIRCUMFLEX|L:H WITH STROKE|l:H WITH STROKE|L:I WITH TILDE|l:I WITH TILDE|L:I WITH MACRON|l:I WITH MACRON|L:I WITH BREVE|l:I WITH BREVE|L:I WITH OGONEK|l:I WITH OGONEK|L:I WITH DOT ABOVE|l:DOTLESS I|LATIN CAPITAL LIGATURE IJ|LATIN SMALL LIGATURE IJ|L:J WITH CIRCUMFLEX|l:J WITH CIRCUMFLEX|L:K WITH CEDILLA|l:K WITH CEDILLA|l:KRA|L:L WITH ACUTE|l:L WITH ACUTE|L:L WITH CEDILLA|l:L WITH CEDILLA|L:L WITH CARON|l:L WITH CARON|L:L WITH MIDDLE DOT|l:L WITH MIDDLE DOT|L:L WITH STROKE|l:L WITH STROKE|L:N WITH ACUTE|l:N WITH ACUTE|L:N WITH CEDILLA|l:N WITH CEDILLA|L:N WITH CARON|l:N WITH CARON|l:N PRECEDED BY APOSTROPHE|L:ENG|l:ENG|L:O WITH MACRON|l:O WITH MACRON|L:O WITH BREVE|l:O WITH BREVE|L:O WITH DOUBLE ACUTE|l:O WITH DOUBLE ACUTE|LATIN CAPITAL LIGATURE OE|LATIN SMALL LIGATURE OE|L:R WITH ACUTE|l:R WITH ACUTE|L:R WITH CEDILLA|l:R WITH CEDILLA|L:R WITH CARON|l:R WITH CARON|L:S WITH ACUTE|l:S WITH ACUTE|L:S WITH CIRCUMFLEX|l:S WITH CIRCUMFLEX|L:S WITH CEDILLA|l:S WITH CEDILLA|L:S WITH CARON|l:S WITH CARON|L:T WITH CEDILLA|l:T WITH CEDILLA|L:T WITH CARON|l:T WITH CARON|L:T WITH STROKE|l:T WITH STROKE|L:U WITH TILDE|l:U WITH TILDE|L:U WITH MACRON|l:U WITH MACRON|L:U WITH BREVE|l:U WITH BREVE|L:U WITH RING ABOVE|l:U WITH RING ABOVE|L:U WITH DOUBLE ACUTE|l:U WITH DOUBLE ACUTE|L:U WITH OGONEK|l:U WITH OGONEK|L:W WITH CIRCUMFLEX|l:W WITH CIRCUMFLEX|L:Y WITH CIRCUMFLEX|l:Y WITH CIRCUMFLEX|L:Y WITH DIAERESIS|L:Z WITH ACUTE|l:Z WITH ACUTE|L:Z WITH DOT ABOVE|l:Z WITH DOT ABOVE|L:Z WITH CARON|l:Z WITH CARON|l:LONG S'],
+      [0x2B0, 'm:SMALL H|m:SMALL H WITH HOOK|m:SMALL J|m:SMALL R|m:SMALL TURNED R|m:SMALL TURNED R WITH HOOK|m:SMALL CAPITAL INVERTED R|m:SMALL W|m:SMALL Y|m:PRIME|m:DOUBLE PRIME|m:TURNED COMMA|m:APOSTROPHE|m:REVERSED COMMA|m:RIGHT HALF RING|m:LEFT HALF RING|m:GLOTTAL STOP|m:REVERSED GLOTTAL STOP|m:LEFT ARROWHEAD|m:RIGHT ARROWHEAD|m:UP ARROWHEAD|m:DOWN ARROWHEAD|m:CIRCUMFLEX ACCENT|CARON|m:VERTICAL LINE|m:MACRON|m:ACUTE ACCENT|m:GRAVE ACCENT|m:LOW VERTICAL LINE|m:LOW MACRON|m:LOW GRAVE ACCENT|m:LOW ACUTE ACCENT|m:TRIANGULAR COLON|m:HALF TRIANGULAR COLON|m:CENTRED RIGHT HALF RING|m:CENTRED LEFT HALF RING|m:UP TACK|m:DOWN TACK|m:PLUS SIGN|m:MINUS SIGN|BREVE|DOT ABOVE|RING ABOVE|OGONEK|SMALL TILDE|DOUBLE ACUTE ACCENT|m:RHOTIC HOOK|m:CROSS ACCENT|m:SMALL GAMMA|m:SMALL L|m:SMALL S|m:SMALL X|m:SMALL REVERSED GLOTTAL STOP|m:EXTRA-HIGH TONE BAR|m:HIGH TONE BAR|m:MID TONE BAR|m:LOW TONE BAR|m:EXTRA-LOW TONE BAR|m:YIN DEPARTING TONE MARK|m:YANG DEPARTING TONE MARK|m:VOICING|m:UNASPIRATED|m:DOUBLE APOSTROPHE|m:LOW DOWN ARROWHEAD|m:LOW UP ARROWHEAD|m:LOW LEFT ARROWHEAD|m:LOW RIGHT ARROWHEAD|m:LOW RING|m:MIDDLE GRAVE ACCENT|m:MIDDLE DOUBLE GRAVE ACCENT|m:MIDDLE DOUBLE ACUTE ACCENT|m:LOW TILDE|m:RAISED COLON|m:BEGIN HIGH TONE|m:END HIGH TONE|m:BEGIN LOW TONE|m:END LOW TONE|m:SHELF|m:OPEN SHELF|m:LOW LEFT ARROW|+:GRAVE ACCENT|+:ACUTE ACCENT|+:CIRCUMFLEX ACCENT|+:TILDE|+:MACRON|+:OVERLINE|+:BREVE|+:DOT ABOVE|+:DIAERESIS|+:HOOK ABOVE|+:RING ABOVE|+:DOUBLE ACUTE ACCENT|+:CARON|+:VERTICAL LINE ABOVE|+:DOUBLE VERTICAL LINE ABOVE|+:DOUBLE GRAVE ACCENT|+:CANDRABINDU|+:INVERTED BREVE|+:TURNED COMMA ABOVE|+:COMMA ABOVE|+:REVERSED COMMA ABOVE|+:COMMA ABOVE RIGHT|+:GRAVE ACCENT BELOW|+:ACUTE ACCENT BELOW|+:LEFT TACK BELOW|+:RIGHT TACK BELOW|+:LEFT ANGLE ABOVE|+:HORN|+:LEFT HALF RING BELOW|+:UP TACK BELOW|+:DOWN TACK BELOW|+:PLUS SIGN BELOW|+:MINUS SIGN BELOW|+:PALATALIZED HOOK BELOW|+:RETROFLEX HOOK BELOW|+:DOT BELOW|+:DIAERESIS BELOW|+:RING BELOW|+:COMMA BELOW|+:CEDILLA|+:OGONEK|+:VERTICAL LINE BELOW|+:BRIDGE BELOW|+:INVERTED DOUBLE ARCH BELOW|+:CARON BELOW|+:CIRCUMFLEX ACCENT BELOW|+:BREVE BELOW|+:INVERTED BREVE BELOW|+:TILDE BELOW|+:MACRON BELOW|+:LOW LINE|+:DOUBLE LOW LINE|+:TILDE OVERLAY|+:SHORT STROKE OVERLAY|+:LONG STROKE OVERLAY|+:SHORT SOLIDUS OVERLAY|+:LONG SOLIDUS OVERLAY|+:RIGHT HALF RING BELOW|+:INVERTED BRIDGE BELOW|+:SQUARE BELOW|+:SEAGULL BELOW|+:X ABOVE|+:VERTICAL TILDE|+:DOUBLE OVERLINE|+:GRAVE TONE MARK|+:ACUTE TONE MARK|+:GREEK PERISPOMENI|+:GREEK KORONIS|+:GREEK DIALYTIKA TONOS|+:GREEK YPOGEGRAMMENI|+:BRIDGE ABOVE|+:EQUALS SIGN BELOW|+:DOUBLE VERTICAL LINE BELOW|+:LEFT ANGLE BELOW|+:NOT TILDE ABOVE|+:HOMOTHETIC ABOVE|+:ALMOST EQUAL TO ABOVE|+:LEFT RIGHT ARROW BELOW|+:UPWARDS ARROW BELOW|+:GRAPHEME JOINER|+:RIGHT ARROWHEAD ABOVE|+:LEFT HALF RING ABOVE|+:FERMATA|+:X BELOW|+:LEFT ARROWHEAD BELOW|+:RIGHT ARROWHEAD BELOW|+:RIGHT ARROWHEAD AND UP ARROWHEAD BELOW|+:RIGHT HALF RING ABOVE|+:DOT ABOVE RIGHT|+:ASTERISK BELOW|+:DOUBLE RING BELOW|+:ZIGZAG ABOVE|+:DOUBLE BREVE BELOW|+:DOUBLE BREVE|+:DOUBLE MACRON|+:DOUBLE MACRON BELOW|+:DOUBLE TILDE|+:DOUBLE INVERTED BREVE|+:DOUBLE RIGHTWARDS ARROW BELOW|+:LATIN SMALL LETTER A|+:LATIN SMALL LETTER E|+:LATIN SMALL LETTER I|+:LATIN SMALL LETTER O|+:LATIN SMALL LETTER U|+:LATIN SMALL LETTER C|+:LATIN SMALL LETTER D|+:LATIN SMALL LETTER H|+:LATIN SMALL LETTER M|+:LATIN SMALL LETTER R|+:LATIN SMALL LETTER T|+:LATIN SMALL LETTER V|+:LATIN SMALL LETTER X'],
+      [0x391, 'G:ALPHA|G:BETA|G:GAMMA|G:DELTA|G:EPSILON|G:ZETA|G:ETA|G:THETA|G:IOTA|G:KAPPA|G:LAMDA|G:MU|G:NU|G:XI|G:OMICRON|G:PI|G:RHO'],
+      [0x3A3, 'G:SIGMA|G:TAU|G:UPSILON|G:PHI|G:CHI|G:PSI|G:OMEGA|G:IOTA WITH DIALYTIKA|G:UPSILON WITH DIALYTIKA|g:ALPHA WITH TONOS|g:EPSILON WITH TONOS|g:ETA WITH TONOS|g:IOTA WITH TONOS|g:UPSILON WITH DIALYTIKA AND TONOS|g:ALPHA|g:BETA|g:GAMMA|g:DELTA|g:EPSILON|g:ZETA|g:ETA|g:THETA|g:IOTA|g:KAPPA|g:LAMDA|g:MU|g:NU|g:XI|g:OMICRON|g:PI|g:RHO|g:FINAL SIGMA|g:SIGMA|g:TAU|g:UPSILON|g:PHI|g:CHI|g:PSI|g:OMEGA'],
+      [0x400, 'C:IE WITH GRAVE|C:IO|C:DJE|C:GJE|C:UKRAINIAN IE|C:DZE|C:BYELORUSSIAN-UKRAINIAN I|C:YI|C:JE|C:LJE|C:NJE|C:TSHE|C:KJE|C:I WITH GRAVE|C:SHORT U|C:DZHE|C:A|C:BE|C:VE|C:GHE|C:DE|C:IE|C:ZHE|C:ZE|C:I|C:SHORT I|C:KA|C:EL|C:EM|C:EN|C:O|C:PE|C:ER|C:ES|C:TE|C:U|C:EF|C:HA|C:TSE|C:CHE|C:SHA|C:SHCHA|C:HARD SIGN|C:YERU|C:SOFT SIGN|C:E|C:YU|C:YA|c:A|c:BE|c:VE|c:GHE|c:DE|c:IE|c:ZHE|c:ZE|c:I|c:SHORT I|c:KA|c:EL|c:EM|c:EN|c:O|c:PE|c:ER|c:ES|c:TE|c:U|c:EF|c:HA|c:TSE|c:CHE|c:SHA|c:SHCHA|c:HARD SIGN|c:YERU|c:SOFT SIGN|c:E|c:YU|c:YA|c:IE WITH GRAVE|c:IO|c:DJE|c:GJE|c:UKRAINIAN IE|c:DZE|c:BYELORUSSIAN-UKRAINIAN I|c:YI|c:JE|c:LJE|c:NJE|c:TSHE|c:KJE|c:I WITH GRAVE|c:SHORT U|c:DZHE'],
+      [0x4BB, 'c:SHHA'],
+      [0x4C0, 'CYRILLIC LETTER PALOCHKA'],
+      [0x4CF, 'c:PALOCHKA'],
+      [0x501, 'c:KOMI DE'],
+      [0x51B, 'c:QA|C:WE|c:WE'],
+      [0x61C, 'ARABIC LETTER MARK'],
+      [0x115F, 'HANGUL CHOSEONG FILLER|HANGUL JUNGSEONG FILLER'],
+      [0x1680, 'OGHAM SPACE MARK'],
+      [0x17B4, 'KHMER VOWEL INHERENT AQ|KHMER VOWEL INHERENT AA'],
+      [0x180E, 'MONGOLIAN VOWEL SEPARATOR'],
+      [0x2000, 'EN QUAD|EM QUAD|EN SPACE|EM SPACE|THREE-PER-EM SPACE|FOUR-PER-EM SPACE|SIX-PER-EM SPACE|FIGURE SPACE|PUNCTUATION SPACE|THIN SPACE|HAIR SPACE|ZERO WIDTH SPACE|ZERO WIDTH NON-JOINER|ZERO WIDTH JOINER|LEFT-TO-RIGHT MARK|RIGHT-TO-LEFT MARK|HYPHEN|NON-BREAKING HYPHEN|FIGURE DASH|EN DASH|EM DASH|HORIZONTAL BAR|DOUBLE VERTICAL LINE|DOUBLE LOW LINE|LEFT SINGLE QUOTATION MARK|RIGHT SINGLE QUOTATION MARK|SINGLE LOW-9 QUOTATION MARK|SINGLE HIGH-REVERSED-9 QUOTATION MARK|LEFT DOUBLE QUOTATION MARK|RIGHT DOUBLE QUOTATION MARK|DOUBLE LOW-9 QUOTATION MARK|DOUBLE HIGH-REVERSED-9 QUOTATION MARK|DAGGER|DOUBLE DAGGER|BULLET|TRIANGULAR BULLET|ONE DOT LEADER|TWO DOT LEADER|HORIZONTAL ELLIPSIS|HYPHENATION POINT|LINE SEPARATOR|PARAGRAPH SEPARATOR|LEFT-TO-RIGHT EMBEDDING|RIGHT-TO-LEFT EMBEDDING|POP DIRECTIONAL FORMATTING|LEFT-TO-RIGHT OVERRIDE|RIGHT-TO-LEFT OVERRIDE|NARROW NO-BREAK SPACE|PER MILLE SIGN|PER TEN THOUSAND SIGN|PRIME|DOUBLE PRIME|TRIPLE PRIME|REVERSED PRIME|REVERSED DOUBLE PRIME|REVERSED TRIPLE PRIME|CARET|SINGLE LEFT-POINTING ANGLE QUOTATION MARK|SINGLE RIGHT-POINTING ANGLE QUOTATION MARK|REFERENCE MARK|DOUBLE EXCLAMATION MARK|INTERROBANG|OVERLINE|UNDERTIE|CHARACTER TIE|CARET INSERTION POINT|ASTERISM|HYPHEN BULLET|FRACTION SLASH|LEFT SQUARE BRACKET WITH QUILL|RIGHT SQUARE BRACKET WITH QUILL|DOUBLE QUESTION MARK|QUESTION EXCLAMATION MARK|EXCLAMATION QUESTION MARK|TIRONIAN SIGN ET|REVERSED PILCROW SIGN|BLACK LEFTWARDS BULLET|BLACK RIGHTWARDS BULLET|LOW ASTERISK|REVERSED SEMICOLON|CLOSE UP|TWO ASTERISKS ALIGNED VERTICALLY|COMMERCIAL MINUS SIGN|SWUNG DASH|INVERTED UNDERTIE|FLOWER PUNCTUATION MARK|THREE DOT PUNCTUATION|QUADRUPLE PRIME|FOUR DOT PUNCTUATION|FIVE DOT PUNCTUATION|TWO DOT PUNCTUATION|FOUR DOT MARK|DOTTED CROSS|TRICOLON|VERTICAL FOUR DOTS|MEDIUM MATHEMATICAL SPACE|WORD JOINER|FUNCTION APPLICATION|INVISIBLE TIMES|INVISIBLE SEPARATOR|INVISIBLE PLUS'],
+      [0x2066, 'LEFT-TO-RIGHT ISOLATE|RIGHT-TO-LEFT ISOLATE|FIRST STRONG ISOLATE|POP DIRECTIONAL ISOLATE|INHIBIT SYMMETRIC SWAPPING|ACTIVATE SYMMETRIC SWAPPING|INHIBIT ARABIC FORM SHAPING|ACTIVATE ARABIC FORM SHAPING|NATIONAL DIGIT SHAPES|NOMINAL DIGIT SHAPES'],
+      [0x20A0, 'EURO-CURRENCY SIGN|COLON SIGN|CRUZEIRO SIGN|FRENCH FRANC SIGN|LIRA SIGN|MILL SIGN|NAIRA SIGN|PESETA SIGN|RUPEE SIGN|WON SIGN|NEW SHEQEL SIGN|DONG SIGN|EURO SIGN|KIP SIGN|TUGRIK SIGN|DRACHMA SIGN|GERMAN PENNY SIGN|PESO SIGN|GUARANI SIGN|AUSTRAL SIGN|HRYVNIA SIGN|CEDI SIGN|LIVRE TOURNOIS SIGN|SPESMILO SIGN|TENGE SIGN|INDIAN RUPEE SIGN|TURKISH LIRA SIGN|NORDIC MARK SIGN|MANAT SIGN|RUBLE SIGN|LARI SIGN|BITCOIN SIGN|SOM SIGN'],
+      [0x20DD, '+:ENCLOSING CIRCLE'],
+      [0x20E3, '+:ENCLOSING KEYCAP'],
+      [0x2103, 'DEGREE CELSIUS'],
+      [0x2109, 'DEGREE FAHRENHEIT'],
+      [0x2116, 'NUMERO SIGN'],
+      [0x2122, 'TRADE MARK SIGN'],
+      [0x2126, 'OHM SIGN'],
+      [0x212A, 'KELVIN SIGN|ANGSTROM SIGN'],
+      [0x2190, 'LEFTWARDS ARROW|UPWARDS ARROW|RIGHTWARDS ARROW|DOWNWARDS ARROW|LEFT RIGHT ARROW|UP DOWN ARROW|NORTH WEST ARROW|NORTH EAST ARROW|SOUTH EAST ARROW|SOUTH WEST ARROW'],
+      [0x21D0, 'LEFTWARDS DOUBLE ARROW|UPWARDS DOUBLE ARROW|RIGHTWARDS DOUBLE ARROW|DOWNWARDS DOUBLE ARROW|LEFT RIGHT DOUBLE ARROW'],
+      [0x2212, 'MINUS SIGN'],
+      [0x2215, 'DIVISION SLASH'],
+      [0x2217, 'ASTERISK OPERATOR'],
+      [0x2219, 'BULLET OPERATOR|SQUARE ROOT'],
+      [0x221E, 'INFINITY'],
+      [0x2248, 'ALMOST EQUAL TO'],
+      [0x2260, 'NOT EQUAL TO|IDENTICAL TO'],
+      [0x2264, 'LESS-THAN OR EQUAL TO|GREATER-THAN OR EQUAL TO'],
+      [0x25A0, 'BLACK SQUARE|WHITE SQUARE'],
+      [0x25B2, 'BLACK UP-POINTING TRIANGLE'],
+      [0x25B6, 'BLACK RIGHT-POINTING TRIANGLE'],
+      [0x25BC, 'BLACK DOWN-POINTING TRIANGLE'],
+      [0x25C0, 'BLACK LEFT-POINTING TRIANGLE'],
+      [0x25CB, 'WHITE CIRCLE'],
+      [0x25CF, 'BLACK CIRCLE'],
+      [0x2605, 'BLACK STAR|WHITE STAR'],
+      [0x2610, 'BALLOT BOX|BALLOT BOX WITH CHECK|BALLOT BOX WITH X'],
+      [0x2665, 'BLACK HEART SUIT'],
+      [0x2713, 'CHECK MARK|HEAVY CHECK MARK'],
+      [0x2716, 'HEAVY MULTIPLICATION X|BALLOT X|HEAVY BALLOT X'],
+      [0x2764, 'HEAVY BLACK HEART'],
+      [0x3000, 'IDEOGRAPHIC SPACE|IDEOGRAPHIC COMMA|IDEOGRAPHIC FULL STOP|DITTO MARK'],
+      [0x3164, 'HANGUL FILLER'],
+      [0xFE00, 'VARIATION SELECTOR-1|VARIATION SELECTOR-2|VARIATION SELECTOR-3|VARIATION SELECTOR-4|VARIATION SELECTOR-5|VARIATION SELECTOR-6|VARIATION SELECTOR-7|VARIATION SELECTOR-8|VARIATION SELECTOR-9|VARIATION SELECTOR-10|VARIATION SELECTOR-11|VARIATION SELECTOR-12|VARIATION SELECTOR-13|VARIATION SELECTOR-14|VARIATION SELECTOR-15|VARIATION SELECTOR-16'],
+      [0xFEFF, 'ZERO WIDTH NO-BREAK SPACE'],
+      [0xFFA0, 'HALFWIDTH HANGUL FILLER'],
+      [0xFFF9, 'INTERLINEAR ANNOTATION ANCHOR|INTERLINEAR ANNOTATION SEPARATOR|INTERLINEAR ANNOTATION TERMINATOR|OBJECT REPLACEMENT CHARACTER|REPLACEMENT CHARACTER'],
+      [0x1F3FB, 'EMOJI MODIFIER FITZPATRICK TYPE-1-2|EMOJI MODIFIER FITZPATRICK TYPE-3|EMOJI MODIFIER FITZPATRICK TYPE-4|EMOJI MODIFIER FITZPATRICK TYPE-5|EMOJI MODIFIER FITZPATRICK TYPE-6'],
+      [0xE0001, 'LANGUAGE TAG'],
+      [0xE007F, 'CANCEL TAG'],
+    ];
+    const PREFIXES = {
+      L: 'LATIN CAPITAL LETTER ', l: 'LATIN SMALL LETTER ', '+': 'COMBINING ', m: 'MODIFIER LETTER ',
+      C: 'CYRILLIC CAPITAL LETTER ', c: 'CYRILLIC SMALL LETTER ', G: 'GREEK CAPITAL LETTER ', g: 'GREEK SMALL LETTER ',
+    };
+    const NAMES = new Map();
+    NAME_DATA.forEach(([start, list]) => list.split('|').forEach((name, i) => {
+      NAMES.set(start + i, name[1] === ':' ? PREFIXES[name[0]] + name.slice(2) : name);
+    }));
+    // Controls have no names, only aliases
+    const CONTROL_NAMES = {
+      0x00: 'NULL', 0x07: 'ALERT', 0x08: 'BACKSPACE', 0x09: 'CHARACTER TABULATION', 0x0A: 'LINE FEED', 0x0B: 'LINE TABULATION',
+      0x0C: 'FORM FEED', 0x0D: 'CARRIAGE RETURN', 0x1B: 'ESCAPE', 0x7F: 'DELETE', 0x85: 'NEXT LINE',
+    };
+    const JAMO_L = 'G GG N D DD R M B BB S SS - J JJ C K T P H'.split(' ');
+    const JAMO_V = 'A AE YA YAE EO E YEO YE O WA WAE OE YO U WEO WE WI YU EU YI I'.split(' ');
+    const JAMO_T = '- G GG GS N NJ NH D L LG LM LB LS LT LP LH M B BS S SS NG J C K T P H'.split(' ');
+    const jamo = (s) => (s === '-' ? '' : s);
+
+    const hex = (cp) => cp.toString(16).toUpperCase().padStart(4, '0');
+    const codePoints = (text) => Array.from(text, (ch) => ch.codePointAt(0));
+    const isSurrogate = (cp) => cp >= 0xD800 && cp <= 0xDFFF;
+
+    const GC_NAMES = {
+      Lu: 'Uppercase letter', Ll: 'Lowercase letter', Lt: 'Titlecase letter', Lm: 'Modifier letter', Lo: 'Other letter',
+      Mn: 'Nonspacing mark', Mc: 'Spacing mark', Me: 'Enclosing mark', Nd: 'Decimal number', Nl: 'Letter number', No: 'Other number',
+      Pc: 'Connector punctuation', Pd: 'Dash punctuation', Ps: 'Open punctuation', Pe: 'Close punctuation',
+      Pi: 'Initial punctuation', Pf: 'Final punctuation', Po: 'Other punctuation',
+      Sm: 'Math symbol', Sc: 'Currency symbol', Sk: 'Modifier symbol', So: 'Other symbol',
+      Zs: 'Space separator', Zl: 'Line separator', Zp: 'Paragraph separator',
+      Cc: 'Control', Cf: 'Format', Cs: 'Surrogate', Co: 'Private use', Cn: 'Unassigned',
+    };
+    // Most common first, so the search usually stops early
+    const GC_TESTS = ['Ll', 'Lu', 'Lo', 'Mn', 'Nd', 'Po', 'Zs', 'So', 'Sm', 'Pd', 'Ps', 'Pe', 'Pi', 'Pf', 'Pc', 'Sc', 'Sk', 'Lm', 'Lt', 'Mc', 'Me', 'Nl', 'No', 'Zl', 'Zp', 'Cc', 'Cf', 'Cs', 'Co', 'Cn']
+      .map((gc) => [gc, new RegExp(`^\\p{gc=${gc}}$`, 'u')]);
+    const SCRIPT_TESTS = ['Latin', 'Common', 'Inherited', 'Greek', 'Cyrillic', 'Han', 'Hiragana', 'Katakana', 'Hangul', 'Arabic', 'Hebrew',
+      'Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Oriya', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Sinhala', 'Thai', 'Lao',
+      'Tibetan', 'Myanmar', 'Khmer', 'Georgian', 'Armenian', 'Ethiopic', 'Cherokee', 'Mongolian', 'Syriac', 'Thaana', 'Nko', 'Bopomofo',
+      'Yi', 'Tifinagh', 'Canadian_Aboriginal', 'Ogham', 'Runic', 'Javanese', 'Balinese', 'Vai']
+      .map((sc) => [sc, new RegExp(`^\\p{Script=${sc}}$`, 'u')]);
+    const gcCache = new Map();
+    const scCache = new Map();
+    function category(cp) {
+      if (!gcCache.has(cp)) {
+        const ch = String.fromCodePoint(cp);
+        gcCache.set(cp, GC_TESTS.find(([, re]) => re.test(ch))[0]);
+      }
+      return gcCache.get(cp);
+    }
+    function script(cp) {
+      if (!scCache.has(cp)) {
+        const ch = String.fromCodePoint(cp);
+        const found = SCRIPT_TESTS.find(([, re]) => re.test(ch));
+        scCache.set(cp, found ? found[0].replace('_', ' ') : 'Other');
+      }
+      return scCache.get(cp);
+    }
+
+    // The official name, or null when it isn't built in
+    function nameOf(cp) {
+      if (NAMES.has(cp)) return NAMES.get(cp);
+      if (cp in CONTROL_NAMES) return CONTROL_NAMES[cp];
+      if (cp >= 0xFF01 && cp <= 0xFF5E) return `FULLWIDTH ${NAMES.get(cp - 0xFEE0)}`;
+      if (cp >= 0x1F1E6 && cp <= 0x1F1FF) return `REGIONAL INDICATOR SYMBOL LETTER ${String.fromCharCode(cp - 0x1F1E6 + 65)}`;
+      if (cp >= 0xE0020 && cp <= 0xE007E) return `TAG ${NAMES.get(cp - 0xE0000)}`;
+      if (cp >= 0xE0100 && cp <= 0xE01EF) return `VARIATION SELECTOR-${cp - 0xE0100 + 17}`;
+      if (cp >= 0xAC00 && cp <= 0xD7A3) {
+        const s = cp - 0xAC00;
+        return `HANGUL SYLLABLE ${jamo(JAMO_L[Math.floor(s / 588)])}${JAMO_V[Math.floor((s % 588) / 28)]}${jamo(JAMO_T[s % 28])}`;
+      }
+      if ((cp >= 0xF900 && cp <= 0xFAFF) || (cp >= 0x2F800 && cp <= 0x2FA1F)) return category(cp) === 'Lo' ? `CJK COMPATIBILITY IDEOGRAPH-${hex(cp)}` : null;
+      if (/^\p{Unified_Ideograph}$/u.test(String.fromCodePoint(cp))) return `CJK UNIFIED IDEOGRAPH-${hex(cp)}`;
+      return null;
+    }
+
+    const KINDS = {
+      Lu: 'capital letter', Ll: 'small letter', Lt: 'titlecase letter', Lm: 'modifier letter', Lo: 'letter',
+      Mn: 'combining mark', Mc: 'spacing mark', Me: 'enclosing mark', Nd: 'digit', Nl: 'letter number', No: 'number',
+      Pc: 'connector punctuation', Pd: 'dash', Ps: 'opening bracket', Pe: 'closing bracket', Pi: 'opening quote', Pf: 'closing quote', Po: 'punctuation',
+      Sm: 'math symbol', Sc: 'currency symbol', Sk: 'modifier symbol', So: 'symbol', Zs: 'space', Zl: 'line separator', Zp: 'paragraph separator',
+      Cf: 'invisible formatting character',
+    };
+    const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u;
+    // A plain-English description for characters without a built-in name
+    function describe(cp) {
+      const gc = category(cp);
+      if (gc === 'Cs') return 'Lone surrogate, half of a UTF-16 pair';
+      if (gc === 'Co') return 'Private use character';
+      if (gc === 'Cn') return (cp & 0xFFFE) === 0xFFFE || (cp >= 0xFDD0 && cp <= 0xFDEF) ? 'Noncharacter' : 'Unassigned code point';
+      if (gc === 'Cc') return 'Control character';
+      if (gc === 'So' && EMOJI.test(String.fromCodePoint(cp))) return 'Emoji';
+      const sc = script(cp);
+      const kind = KINDS[gc];
+      return ['Common', 'Inherited', 'Other'].includes(sc) ? kind[0].toUpperCase() + kind.slice(1) : `${sc} ${kind}`;
+    }
+
+    function utf8(cp) {
+      if (isSurrogate(cp)) return null;
+      if (cp < 0x80) return [cp];
+      if (cp < 0x800) return [0xC0 | (cp >> 6), 0x80 | (cp & 63)];
+      if (cp < 0x10000) return [0xE0 | (cp >> 12), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63)];
+      return [0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63)];
+    }
+    const byteText = (bytes) => bytes.map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+
+    // Ways to write a character in code. null means it can't be written that way.
+    function escapes(text) {
+      const cps = codePoints(text);
+      const utf16 = Array.from({ length: text.length }, (_, i) => `\\u${hex(text.charCodeAt(i))}`).join('');
+      let url = null;
+      try { url = encodeURIComponent(text); } catch { /* lone surrogate */ }
+      return {
+        js: cps.map((cp) => (cp > 0xFFFF ? `\\u{${hex(cp)}}` : `\\u${hex(cp)}`)).join(''),
+        json: utf16,
+        python: cps.map((cp) => (cp > 0xFFFF ? `\\U${cp.toString(16).toUpperCase().padStart(8, '0')}` : `\\u${hex(cp)}`)).join(''),
+        // HTML turns &#0; and surrogates into U+FFFD and &#x80;–&#x9F; into Windows-1252 characters
+        html: cps.some((cp) => cp === 0 || isSurrogate(cp) || (cp >= 0x80 && cp <= 0x9F)) ? null : cps.map((cp) => `&#x${cp.toString(16).toUpperCase()};`).join(''),
+        css: cps.some((cp) => cp === 0 || isSurrogate(cp)) ? null : cps.map((cp) => `\\${cp.toString(16).toUpperCase()}`).join(' '),
+        url,
+      };
+    }
+
+    // ---------- Finding things ----------
+    const F = {
+      HIDDEN: 1, BIDI: 2, SPACE: 4, CONTROL: 8, SURROGATE: 16, LOOK: 32, STYLED: 64,
+      NFC: 128, SMART: 256, EMOJI: 512, REPLACEMENT: 1024, ODD: 2048, MOJIBAKE: 4096,
+    };
+    const CP_KINDS = [[F.HIDDEN, 'hidden'], [F.BIDI, 'bidi'], [F.SPACE, 'space'], [F.CONTROL, 'control'], [F.SURROGATE, 'surrogate'],
+      [F.STYLED, 'styled'], [F.SMART, 'smart'], [F.REPLACEMENT, 'replacement'], [F.ODD, 'odd']];
+    const BIDI = new Set([0x61C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069]);
+    const SPACES = new Set([0xA0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000]);
+    const PLAIN = {
+      0x2018: "'", 0x2019: "'", 0x201A: "'", 0x201B: "'", 0x2032: "'", 0x2BC: "'", 0x2039: "'", 0x203A: "'",
+      0x201C: '"', 0x201D: '"', 0x201E: '"', 0x201F: '"', 0x2033: '"', 0xAB: '"', 0xBB: '"',
+      0x2010: '-', 0x2011: '-', 0x2012: '-', 0x2013: '-', 0x2014: '-', 0x2015: '-', 0x2212: '-', 0x2026: '...',
+    };
+    const FILLERS = new Set([0x115F, 0x1160, 0x3164, 0xFFA0]);   // blank Hangul letters
+    const ALSO_HIDDEN = new Set([0x34F, 0x17B4, 0x17B5]);
+    // Format characters that are visible signs, not hidden ones
+    const PREPENDED = new Set([0x600, 0x601, 0x602, 0x603, 0x604, 0x605, 0x6DD, 0x70F, 0x890, 0x891, 0x8E2, 0x110BD, 0x110CD]);
+    const STYLED_RANGES = [[0xFF01, 0xFF5E], [0x1D400, 0x1D7FF], [0x24B6, 0x24E9], [0x1F130, 0x1F149]];
+    // Cyrillic and Greek letters that look like Latin ones
+    const LOOK = {
+      0x430: 'a', 0x435: 'e', 0x43E: 'o', 0x440: 'p', 0x441: 'c', 0x443: 'y', 0x445: 'x', 0x455: 's', 0x456: 'i', 0x458: 'j',
+      0x4BB: 'h', 0x4CF: 'l', 0x501: 'd', 0x51B: 'q', 0x51D: 'w',
+      0x405: 'S', 0x406: 'I', 0x408: 'J', 0x410: 'A', 0x412: 'B', 0x415: 'E', 0x41A: 'K', 0x41C: 'M', 0x41D: 'H', 0x41E: 'O',
+      0x420: 'P', 0x421: 'C', 0x422: 'T', 0x423: 'Y', 0x425: 'X', 0x4C0: 'I', 0x51C: 'W',
+      0x391: 'A', 0x392: 'B', 0x395: 'E', 0x396: 'Z', 0x397: 'H', 0x399: 'I', 0x39A: 'K', 0x39C: 'M', 0x39D: 'N', 0x39F: 'O',
+      0x3A1: 'P', 0x3A4: 'T', 0x3A5: 'Y', 0x3A7: 'X', 0x3BD: 'v', 0x3BF: 'o',
+    };
+    // And the other way: a Latin letter hiding in a Cyrillic or Greek word
+    const LOOK_BACK = { Cyrillic: {}, Greek: {} };
+    Object.entries(LOOK).forEach(([cp, latin]) => {
+      const sc = Number(cp) < 0x400 ? 'Greek' : 'Cyrillic';
+      if (!(latin in LOOK_BACK[sc])) LOOK_BACK[sc][latin] = String.fromCodePoint(Number(cp));
+    });
+    // Windows-1252 bytes 0x80–0x9F, for undoing UTF-8 read as Windows-1252
+    const CP1252 = {
+      0x20AC: 0x80, 0x201A: 0x82, 0x192: 0x83, 0x201E: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87, 0x2C6: 0x88, 0x2030: 0x89,
+      0x160: 0x8A, 0x2039: 0x8B, 0x152: 0x8C, 0x17D: 0x8E, 0x2018: 0x91, 0x2019: 0x92, 0x201C: 0x93, 0x201D: 0x94, 0x2022: 0x95,
+      0x2013: 0x96, 0x2014: 0x97, 0x2DC: 0x98, 0x2122: 0x99, 0x161: 0x9A, 0x203A: 0x9B, 0x153: 0x9C, 0x17E: 0x9E, 0x178: 0x9F,
+    };
+    const CONT = `[\\u0080-\\u00BF${Object.keys(CP1252).map((cp) => `\\u${hex(Number(cp))}`).join('')}]`;
+    const MOJIBAKE = new RegExp(`[\\u00C2-\\u00DF]${CONT}|[\\u00E0-\\u00EF]${CONT}{2}|[\\u00F0-\\u00F4]${CONT}{3}`, 'g');
+    const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
+    const CYRILLIC_OR_GREEK = /[\p{Script=Cyrillic}\p{Script=Greek}]/u;
+
+    // ZWJ and ZWNJ are needed after letters of scripts like Arabic and Devanagari
+    const joinsLetters = (cp) => /^[\p{L}\p{M}]$/u.test(String.fromCodePoint(cp)) && !FILLERS.has(cp)
+      && !['Latin', 'Common', 'Inherited'].includes(script(cp));
+    const isStyled = (cp) => STYLED_RANGES.some(([a, b]) => cp >= a && cp <= b)
+      && /^[\x21-\x7E]$/.test(String.fromCodePoint(cp).normalize('NFKC'));
+
+    // What's unusual about one code point, given the character it's part of. base is the code point
+    // before it in that character that stays when hidden ones are removed (undefined if none does).
+    function cpFlag(cp, base, cps, emoji) {
+      if (cp < 0x80) return (cp < 0x20 && cp !== 9 && cp !== 10 && cp !== 13) || cp === 0x7F ? F.CONTROL : 0;
+      if (BIDI.has(cp)) return F.BIDI;
+      if (SPACES.has(cp)) return F.SPACE;
+      if (cp in PLAIN) return F.SMART;
+      if (cp === 0xFFFD) return F.REPLACEMENT;
+      if (cp === 0x200C || cp === 0x200D) return emoji || (base !== undefined && joinsLetters(base)) ? 0 : F.HIDDEN;
+      // A variation selector with nothing to vary is hidden
+      if ((cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0xE0100 && cp <= 0xE01EF)) return base === undefined ? F.HIDDEN : 0;
+      if (cp >= 0xE0000 && cp <= 0xE007F) return emoji ? 0 : F.HIDDEN;
+      if (FILLERS.has(cp)) return cps.some((c) => !FILLERS.has(c) && /^\p{Script=Hangul}$/u.test(String.fromCodePoint(c))) ? 0 : F.HIDDEN;
+      if (ALSO_HIDDEN.has(cp)) return F.HIDDEN;
+      if (isStyled(cp)) return F.STYLED;
+      switch (category(cp)) {
+        case 'Cf': return PREPENDED.has(cp) || emoji ? 0 : F.HIDDEN;
+        case 'Cc': return F.CONTROL;
+        case 'Cs': return F.SURROGATE;
+        case 'Co': case 'Cn': return F.ODD;
+        default: return 0;
+      }
+    }
+
+    function decodeMojibake(seq) {
+      const bytes = Array.from(seq, (ch) => { const cp = ch.codePointAt(0); return cp <= 0xFF ? cp : CP1252[cp]; });
+      try { return STRICT_UTF8.decode(new Uint8Array(bytes)); } catch { return null; }
+    }
+
+    function analyze(text) {
+      const graphemes = [];
+      const kinds = {};
+      const note = (kind, gi, cp) => {
+        const k = kinds[kind] || (kinds[kind] = { count: 0, first: gi, tally: new Map() });
+        k.count += 1;
+        if (cp !== undefined) k.tally.set(cp, (k.tally.get(cp) || 0) + 1);
+      };
+      // Garbled sequences first, so their pieces aren't also reported as quotes or spaces
+      const moji = [];
+      if (/[\u00C2-\u00F4]/.test(text)) {
+        for (const m of text.matchAll(MOJIBAKE)) {
+          const fixed = decodeMojibake(m[0]);
+          if (fixed !== null) moji.push({ start: m.index, end: m.index + m[0].length, from: m[0], fixed });
+        }
+      }
+      let mi = 0;
+      let tags = '';
+      let multiEmoji = 0;
+      let firstMulti = -1;
+      for (const { segment, index } of GRAPHEMES.segment(text)) {
+        const gi = graphemes.length;
+        const g = { text: segment, index, flags: 0, cpFlags: null };
+        graphemes.push(g);
+        while (mi < moji.length && moji[mi].end <= index) mi += 1;
+        if (mi < moji.length && moji[mi].start <= index) {
+          g.flags = F.MOJIBAKE;
+          g.moji = moji[mi];
+          if (moji[mi].start === index) note('mojibake', gi);
+          continue;
+        }
+        if (segment.length === 1 && segment.charCodeAt(0) >= 0x20 && segment.charCodeAt(0) < 0x7F) continue;
+        const cps = codePoints(segment);
+        const emoji = EMOJI.test(segment);
+        let base;
+        cps.forEach((cp, i) => {
+          const flag = cpFlag(cp, base, cps, emoji);
+          if (!(flag & F.HIDDEN)) base = cp;
+          if (!flag) return;
+          (g.cpFlags || (g.cpFlags = new Array(cps.length).fill(0)))[i] = flag;
+          g.flags |= flag;
+          note(CP_KINDS.find(([f]) => f === flag)[1], gi, cp);
+          if (flag === F.HIDDEN && cp >= 0xE0020 && cp <= 0xE007E) tags += String.fromCharCode(cp - 0xE0000);
+        });
+        if (emoji) {
+          g.flags |= F.EMOJI;
+          note('emoji', gi);
+          if (cps.length > 1) { multiEmoji += 1; if (firstMulti < 0) firstMulti = gi; }
+        }
+        if (cps.some((cp) => cp >= 0x80) && segment.normalize('NFC') !== segment) {
+          g.flags |= F.NFC;
+          note('nfc', gi);
+        }
+      }
+
+      // Look-alikes: a word that mixes Latin with Cyrillic or Greek
+      const graphemeAt = (pos) => {
+        let lo = 0;
+        let hi = graphemes.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (graphemes[mid].index <= pos) lo = mid; else hi = mid - 1;
+        }
+        return lo;
+      };
+      const words = [];
+      if (CYRILLIC_OR_GREEK.test(text)) {
+        for (const { segment, index, isWordLike } of WORDS.segment(text)) {
+          if (!isWordLike || !CYRILLIC_OR_GREEK.test(segment) || !/\p{Script=Latin}/u.test(segment)) continue;
+          const letters = [];
+          let offset = 0;
+          for (const ch of segment) {
+            if (/^\p{L}$/u.test(ch)) letters.push({ cp: ch.codePointAt(0), at: index + offset, script: script(ch.codePointAt(0)) });
+            offset += ch.length;
+          }
+          const tally = { Latin: 0, Cyrillic: 0, Greek: 0 };
+          letters.forEach((l) => { if (l.script in tally) tally[l.script] += 1; });
+          // If every Cyrillic or Greek letter could pass for a Latin one, it's a disguised Latin word
+          // like "аррlе". Otherwise it's a real Cyrillic or Greek word with Latin letters slipped in.
+          const disguised = letters.every((l) => l.script === 'Latin' || !(l.script in tally) || l.cp in LOOK);
+          const main = disguised ? 'Latin' : (tally.Cyrillic >= tally.Greek ? 'Cyrillic' : 'Greek');
+          const odd = [];
+          letters.forEach((l) => {
+            if (!(l.script in tally) || l.script === main) return;
+            const target = main === 'Latin' ? LOOK[l.cp] : l.script === 'Latin' ? LOOK_BACK[main][String.fromCodePoint(l.cp)] : undefined;
+            if (!target) return;
+            const gi = graphemeAt(l.at);
+            const g = graphemes[gi];
+            if (g.flags & F.MOJIBAKE || g.index !== l.at) return;
+            g.flags |= F.LOOK;
+            g.look = { from: l.script, to: main, target, text: target + g.text.slice(String.fromCodePoint(l.cp).length) };
+            note('look', gi);
+            odd.push(l);
+          });
+          if (odd.length) words.push({ word: segment, letters: odd });
+        }
+      }
+
+      let utf8Bytes = 0;
+      let count = 0;
+      for (const ch of text) {
+        const bytes = utf8(ch.codePointAt(0));
+        utf8Bytes += bytes ? bytes.length : 3;   // a lone surrogate is saved as U+FFFD
+        count += 1;
+      }
+      return {
+        text, graphemes, kinds, moji, words, tags, multiEmoji, firstMulti,
+        counts: { graphemes: graphemes.length, codePoints: count, utf16: text.length, utf8: utf8Bytes },
+      };
+    }
+
+    // ---------- Fixing things ----------
+    const FIX_FLAGS = { hidden: F.HIDDEN, bidi: F.BIDI, control: F.CONTROL, surrogate: F.SURROGATE, space: F.SPACE, smart: F.SMART, styled: F.STYLED };
+    function replacement(kind, cp) {
+      if (kind === 'space') return cp === 0x2028 || cp === 0x2029 ? '\n' : ' ';
+      if (kind === 'smart') return PLAIN[cp];
+      if (kind === 'styled') return String.fromCodePoint(cp).normalize('NFKC');
+      return '';
+    }
+    function applyFix(kind, text) {
+      const a = analyze(text);
+      let count = 0;
+      if (kind === 'nfc') return { text: text.normalize('NFC'), count: a.kinds.nfc ? a.kinds.nfc.count : 0 };
+      if (kind === 'mojibake') {
+        let out = '';
+        let at = 0;
+        a.moji.forEach((m) => { out += text.slice(at, m.start) + m.fixed; at = m.end; count += 1; });
+        return { text: out + text.slice(at), count };
+      }
+      const flag = FIX_FLAGS[kind];
+      const out = a.graphemes.map((g) => {
+        if (kind === 'look') {
+          if (!g.look) return g.text;
+          count += 1;
+          return g.look.text;
+        }
+        if (!(g.flags & flag)) return g.text;
+        return codePoints(g.text).map((cp, i) => {
+          if (!(g.cpFlags[i] & flag)) return String.fromCodePoint(cp);
+          count += 1;
+          return replacement(kind, cp);
+        }).join('');
+      });
+      return { text: out.join(''), count };
+    }
+
+    // ---------- Page ----------
+    const number = new Intl.NumberFormat('en-US');
+    const plural = (n, word, many = `${word}s`) => `${number.format(n)} ${n === 1 ? word : many}`;
+    const MAX_VIEW = 5000;
+    const SHORT = {
+      0x00: 'NUL', 0x07: 'BEL', 0x08: 'BS', 0x0B: 'VT', 0x0C: 'FF', 0x1B: 'ESC', 0x7F: 'DEL', 0x85: 'NEL',
+      0xA0: 'NBSP', 0xAD: 'SHY', 0x34F: 'CGJ', 0x61C: 'ALM', 0x115F: 'FILLER', 0x1160: 'FILLER', 0x3164: 'FILLER', 0xFFA0: 'FILLER',
+      0x1680: 'OGHAM SP', 0x17B4: 'KHMER', 0x17B5: 'KHMER', 0x180E: 'MVS',
+      0x2000: 'NQSP', 0x2001: 'MQSP', 0x2002: 'ENSP', 0x2003: 'EMSP', 0x2004: '3/MSP', 0x2005: '4/MSP', 0x2006: '6/MSP',
+      0x2007: 'FSP', 0x2008: 'PSP', 0x2009: 'THSP', 0x200A: 'HSP', 0x200B: 'ZWSP', 0x200C: 'ZWNJ', 0x200D: 'ZWJ',
+      0x200E: 'LRM', 0x200F: 'RLM', 0x2028: 'LSEP', 0x2029: 'PSEP', 0x202A: 'LRE', 0x202B: 'RLE', 0x202C: 'PDF',
+      0x202D: 'LRO', 0x202E: 'RLO', 0x202F: 'NNBSP', 0x205F: 'MMSP', 0x2060: 'WJ', 0x2061: 'FA', 0x2062: 'IT', 0x2063: 'IS',
+      0x2064: 'IP', 0x2066: 'LRI', 0x2067: 'RLI', 0x2068: 'FSI', 0x2069: 'PDI', 0x3000: 'IDSP', 0xFEFF: 'BOM',
+      0xE0001: 'LANG TAG', 0xE007F: 'CANCEL TAG',
+    };
+    function shortLabel(cp) {
+      if (cp in SHORT) return SHORT[cp];
+      if (cp < 0x20) return `^${String.fromCharCode(cp + 64)}`;
+      if (cp >= 0xFE00 && cp <= 0xFE0F) return `VS${cp - 0xFE00 + 1}`;
+      if (cp >= 0xE0100 && cp <= 0xE01EF) return `VS${cp - 0xE0100 + 17}`;
+      if (cp >= 0xE0020 && cp <= 0xE007E) return `TAG ${cp === 0xE0020 ? '␠' : String.fromCharCode(cp - 0xE0000)}`;
+      return `U+${hex(cp)}`;
+    }
+    const SHOWN = F.HIDDEN | F.BIDI | F.SPACE | F.CONTROL | F.SURROGATE;
+    const isTag = (cp) => cp >= 0xE0020 && cp <= 0xE007E;
+    function badge(label, cls = '') {
+      const span = document.createElement('span');
+      span.className = `badge ${cls}`.trim();
+      span.textContent = label;
+      return span;
+    }
+    function cpBadge(cp, flag) {
+      if (cp === 10) return badge('↵', 'badge--plain');
+      if (cp === 9) return badge('⇥', 'badge--plain');
+      if (cp === 13) return badge('CR', 'badge--plain');
+      if (!(flag & SHOWN)) return null;
+      return badge(shortLabel(cp), flag & F.BIDI ? 'badge--bidi' : flag & (F.CONTROL | F.SURROGATE) ? 'badge--control' : flag & F.SPACE ? 'badge--space' : '');
+    }
+    // A character as text, with anything invisible shown as a labeled badge. Hidden tag letters are spelled out.
+    function glyphNodes(g) {
+      if (g.flags & F.MOJIBAKE || (!g.cpFlags && !/[\t\n\r]/.test(g.text))) return [document.createTextNode(g.text)];
+      const nodes = [];
+      let plain = '';
+      let tagRun = '';
+      const flush = () => {
+        if (plain) { nodes.push(document.createTextNode(plain)); plain = ''; }
+        if (tagRun) {
+          nodes.push(badge(`TAGS “${tagRun.length > 60 ? `${tagRun.slice(0, 60)}…` : tagRun}”`, 'badge--tags'));
+          tagRun = '';
+        }
+      };
+      codePoints(g.text).forEach((cp, i) => {
+        const flag = g.cpFlags ? g.cpFlags[i] : 0;
+        if (flag & F.HIDDEN && isTag(cp)) {
+          if (plain) { nodes.push(document.createTextNode(plain)); plain = ''; }
+          tagRun += String.fromCharCode(cp - 0xE0000);
+          return;
+        }
+        const b = cpBadge(cp, flag);
+        if (b) { flush(); nodes.push(b); } else {
+          if (tagRun) flush();
+          plain += String.fromCodePoint(cp);
+        }
+      });
+      flush();
+      return nodes;
+    }
+
+    const EXAMPLES = {
+      start: 'Hello\u00A0world\u200B, with “smart quotes”, a café, a p\u0430ypal.com link and 👩🏽\u200D💻.',
+      hidden: 'Your code is 4\u200B7\u200B1\u200B9. Reply\u00A0to help@example\u2060.com\u00AD before Friday.',
+      lookalike: 'Sign in at p\u0430ypal.com or \u0430pple.com to claim your \u{1D405}\u{1D411}\u{1D404}\u{1D404} gift card.',
+      direction: 'if (accessLevel != "user\u202E \u2066// Check if admin\u2069 \u2066") {',
+      mojibake: 'Café menu: crème brûlée – €6, and don’t miss the piña colada.',
+      accents: 'café and cafe\u0301 look the same, and so do naïve and nai\u0308ve, but they don’t match.',
+      emoji: '👩🏽\u200D💻 🏳\uFE0F\u200D🌈 🇯🇵 👍🏿 ❤\uFE0F 1\uFE0F\u20E3 👨\u200D👩\u200D👧\u200D👦',
+      tags: 'This sentence looks normal.',
+    };
+    // The garbled example is real: UTF-8 bytes read back as Windows-1252
+    EXAMPLES.mojibake = new TextDecoder('windows-1252').decode(new TextEncoder().encode(EXAMPLES.mojibake));
+    // And the hidden message is written in invisible tag characters
+    EXAMPLES.tags += Array.from(' It also carries a note nobody can see.', (ch) => String.fromCodePoint(0xE0000 + ch.charCodeAt(0))).join('');
+
+    const store = {
+      get() { try { return JSON.parse(localStorage.getItem('unicode-inspector')); } catch { return null; } },
+      set(value) { try { localStorage.setItem('unicode-inspector', JSON.stringify(value)); } catch { /* storage unavailable */ } },
+    };
+
+    let analysis = analyze('');
+    let selected = 0;
+    let undoText = null;
+    let timer = 0;
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function renderStats() {
+      const c = analysis.counts;
+      $('n-graphemes').textContent = number.format(c.graphemes);
+      $('n-codepoints').textContent = number.format(c.codePoints);
+      $('n-utf16').textContent = number.format(c.utf16);
+      $('n-utf8').textContent = number.format(c.utf8);
+    }
+
+    const tallyText = (kind) => [...analysis.kinds[kind].tally]
+      .sort((x, y) => y[1] - x[1])
+      .map(([cp, n]) => `${nameOf(cp) || `U+${hex(cp)}`}${n > 1 ? ` ×${n}` : ''}`)
+      .join(', ');
+
+    function findingList() {
+      const a = analysis;
+      const k = a.kinds;
+      const items = [];
+      const add = (kind, level, title, detail, extra = {}) => items.push({ kind, level, title, detail, first: k[kind] ? k[kind].first : -1, ...extra });
+      if (k.bidi) {
+        add('bidi', 'danger', plural(k.bidi.count, 'direction control'),
+          'They change the order text is shown in, so what you see can differ from what a computer reads. This is how “Trojan Source” attacks hide code.',
+          { list: tallyText('bidi'), fix: 'Remove them' });
+      }
+      if (k.hidden) {
+        add('hidden', 'warn', plural(k.hidden.count, 'hidden character'),
+          `Invisible, but still part of the text, so they can break searches, links, passwords and code.${a.tags ? ` Tag characters in it spell out a hidden message: “${a.tags.length > 300 ? `${a.tags.slice(0, 300)}…` : a.tags}”` : ''}`,
+          { list: tallyText('hidden'), fix: 'Remove them' });
+      }
+      if (k.look) {
+        const shown = a.words.slice(0, 5).map((w) => `${w.word} (${[...new Set(w.letters.map((l) => `${l.script} ${String.fromCodePoint(l.cp)}`))].join(', ')})`);
+        add('look', 'warn', plural(k.look.count, 'look-alike letter'),
+          'Letters from another alphabet that pass for the ones around them, a common way to fake web addresses and names.',
+          { list: shown.join(', ') + (a.words.length > 5 ? ` and ${plural(a.words.length - 5, 'more word')}` : ''), fix: 'Use plain letters' });
+      }
+      if (k.styled) {
+        add('styled', 'warn', plural(k.styled.count, 'styled letter'),
+          'Bold, italic, fullwidth or circled letters made from symbols. Search, spell check and screen readers don’t read them as ordinary words.',
+          { fix: 'Use plain letters' });
+      }
+      if (k.mojibake) {
+        add('mojibake', 'warn', `Garbled text in ${plural(k.mojibake.count, 'place')}`,
+          'It looks like UTF-8 that was read as Windows-1252, the classic “Ã©” for “é”.',
+          { list: a.moji.slice(0, 6).map((m) => `${m.from} → ${m.fixed}`).join(', '), fix: 'Fix the encoding' });
+      }
+      if (k.replacement) {
+        add('replacement', 'warn', plural(k.replacement.count, 'replacement character'),
+          'Each � stands in for a character that couldn’t be decoded somewhere along the way. The original is lost and can’t be recovered from here.');
+      }
+      if (k.control) {
+        add('control', 'warn', plural(k.control.count, 'control character'),
+          'Codes for terminals and printers rather than text, usually left over from copying out of a terminal or a file.',
+          { list: tallyText('control'), fix: 'Remove them' });
+      }
+      if (k.surrogate) {
+        add('surrogate', 'warn', plural(k.surrogate.count, 'lone surrogate'),
+          'Half of an emoji or other character that needs two UTF-16 units. It can’t be saved as UTF-8.',
+          { fix: 'Remove them' });
+      }
+      if (k.space) {
+        add('space', 'info', plural(k.space.count, 'unusual space'),
+          'They look like ordinary spaces or line breaks but don’t match them in searches, code or spreadsheets.',
+          { list: tallyText('space'), fix: 'Use regular spaces' });
+      }
+      if (k.nfc) {
+        add('nfc', 'info', `${plural(k.nfc.count, 'character')} not normalized`,
+          'They look like their normalized (NFC) form but don’t match it when text is compared or searched. Usually an accent typed as a separate mark.',
+          { fix: 'Normalize' });
+      }
+      if (k.smart) {
+        add('smart', 'info', plural(k.smart.count, 'typographic punctuation mark'),
+          'Curly quotes, long dashes and ellipses read well, but code, terminals and some forms need the plain ASCII ones.',
+          { list: tallyText('smart'), fix: 'Use plain punctuation' });
+      }
+      if (k.odd) {
+        add('odd', 'info', plural(k.odd.count, 'private-use or unassigned code point'),
+          'Private-use characters only mean something to a particular font or app. Unassigned ones are newer than this browser’s Unicode data, or not characters at all.',
+          { list: tallyText('odd') });
+      }
+      if (k.emoji) {
+        add('emoji', 'info', plural(k.emoji.count, 'emoji', 'emoji'),
+          a.multiEmoji ? `${a.multiEmoji === 1 ? '1 is' : `${number.format(a.multiEmoji)} are`} built from several code points, like a skin tone, a flag or people joined with zero width joiners.` : 'Each one is a single code point.',
+          { first: a.multiEmoji ? a.firstMulti : k.emoji.first });
+      }
+      if (!items.some((item) => item.level === 'danger' || item.level === 'warn')) {
+        items.unshift({ kind: 'ok', level: 'ok', title: 'Nothing hidden or suspicious', detail: 'No invisible characters, look-alike letters, direction tricks or garbled text.', first: -1 });
+      }
+      return items;
+    }
+
+    function renderFindings() {
+      const list = $('findings');
+      list.textContent = '';
+      if (!analysis.graphemes.length) {
+        const li = el('li', 'finding');
+        li.append(el('p', 'finding__detail', 'Type or paste some text above, or try one of the examples.'));
+        list.append(li);
+        return;
+      }
+      findingList().forEach((item) => {
+        const li = el('li', 'finding');
+        li.dataset.level = item.level;
+        li.dataset.kind = item.kind;
+        const body = el('div');
+        const title = el('p', 'finding__title', item.title);
+        title.id = `finding-${item.kind}`;
+        body.append(title, el('p', 'finding__detail', item.detail));
+        if (item.list) body.append(el('p', 'finding__list', item.list));
+        li.append(body);
+        const actions = el('div', 'finding__actions');
+        if (item.first >= 0 && item.first < MAX_VIEW) {
+          const show = el('button', 'btn btn--small', 'Show');
+          show.type = 'button';
+          show.dataset.show = String(item.first);
+          show.setAttribute('aria-describedby', title.id);
+          actions.append(show);
+        }
+        if (item.fix) {
+          const fix = el('button', 'btn btn--small', item.fix);
+          fix.type = 'button';
+          fix.dataset.fix = item.kind;
+          fix.setAttribute('aria-describedby', title.id);
+          actions.append(fix);
+        }
+        if (actions.childElementCount) li.append(actions);
+        list.append(li);
+      });
+    }
+
+    function renderView() {
+      const view = $('view');
+      view.textContent = '';
+      const n = Math.min(analysis.graphemes.length, MAX_VIEW);
+      view.hidden = n === 0;
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < n; i += 1) {
+        const g = analysis.graphemes[i];
+        const span = el('span', 'ch');
+        span.id = `ch-${i}`;
+        span.dataset.i = String(i);
+        span.setAttribute('role', 'option');
+        span.append(...glyphNodes(g));
+        if (g.text === ' ') span.setAttribute('aria-label', 'space');
+        if (g.text === '\n' || g.text === '\r\n') span.classList.add('ch--nl');
+        if (g.flags & F.LOOK) span.classList.add('ch--look');
+        if (g.flags & F.STYLED) span.classList.add('ch--styled');
+        if (g.flags & F.NFC) span.classList.add('ch--nfc');
+        if (g.flags & F.MOJIBAKE) span.classList.add('ch--moji');
+        frag.append(span);
+      }
+      view.append(frag);
+      $('view-note').textContent = analysis.graphemes.length > MAX_VIEW
+        ? `Showing the first ${number.format(MAX_VIEW)} of ${number.format(analysis.graphemes.length)} characters. The checks above cover all of them.`
+        : '';
+    }
+
+    const cpsText = (text) => codePoints(text).map((cp) => `U+${hex(cp)} ${nameOf(cp) || describe(cp).toLowerCase()}`).join(' + ');
+    function notesFor(g) {
+      const notes = [];
+      const cps = codePoints(g.text);
+      if (g.flags & F.MOJIBAKE) notes.push(`Part of garbled text: “${g.moji.from}” should read “${g.moji.fixed}”.`);
+      if (g.flags & F.BIDI) notes.push('Changes the direction text is displayed in, so it can show in a different order from how it’s stored.');
+      if (g.flags & F.HIDDEN) {
+        const hiddenTags = cps.filter((cp, i) => isTag(cp) && g.cpFlags[i] & F.HIDDEN).map((cp) => String.fromCharCode(cp - 0xE0000)).join('');
+        notes.push(hiddenTags ? `Carries invisible tag characters that spell “${hiddenTags}”.` : 'Invisible: it takes up no space, but it’s still part of the text.');
+      }
+      if (g.flags & F.SPACE) notes.push('Looks like a regular space or line break, but it isn’t one.');
+      if (g.flags & F.CONTROL) notes.push('A control code for terminals and printers, not a printable character.');
+      if (g.flags & F.SURROGATE) notes.push('A lone surrogate: half of a character that needs two UTF-16 units. It can’t be saved as UTF-8.');
+      if (g.flags & F.LOOK) notes.push(`A ${g.look.from} letter in a ${g.look.to} word. It looks like the ${g.look.to} letter “${g.look.target}”.`);
+      if (g.flags & F.STYLED) notes.push(`A styled symbol, not a letter. Its plain form is “${g.text.normalize('NFKC')}”.`);
+      if (g.flags & F.SMART) notes.push(`Typographic punctuation. The plain ASCII version is ${cps.map((cp) => (cp in PLAIN ? `“${PLAIN[cp]}”` : '')).join('')}.`);
+      if (g.flags & F.REPLACEMENT) notes.push('Stands in for a character that couldn’t be decoded. The original is lost.');
+      if (g.flags & F.ODD) notes.push('Private use or unassigned: it has no standard meaning in this browser’s Unicode data.');
+      if (g.flags & F.EMOJI && cps.length > 1) notes.push(`An emoji sequence of ${cps.length} code points, shown as one character.`);
+      const nfc = g.text.normalize('NFC');
+      if (g.flags & F.NFC) notes.push(`Normalized (NFC), it becomes ${cpsText(nfc)}.`);
+      else if (!(g.flags & F.MOJIBAKE) && g.text.normalize('NFD') !== g.text) notes.push(`Can also be written as ${cpsText(g.text.normalize('NFD'))}.`);
+      const nfkc = g.text.normalize('NFKC');
+      if (!(g.flags & (F.STYLED | F.MOJIBAKE)) && nfkc !== nfc) notes.push(`Its compatibility form (NFKC) is “${nfkc}”.`);
+      return notes;
+    }
+
+    function renderDetail() {
+      const box = $('detail');
+      box.textContent = '';
+      box.hidden = !analysis.graphemes.length;
+      if (box.hidden) return;
+      const g = analysis.graphemes[selected];
+      const cps = codePoints(g.text);
+
+      const head = el('div', 'detail__head');
+      const glyph = el('div', 'glyph');
+      glyph.setAttribute('aria-hidden', 'true');
+      if (/^\p{M}/u.test(g.text)) glyph.append('\u25CC');
+      glyph.append(...glyphNodes(g));
+      const info = el('div');
+      const bytes = cps.reduce((sum, cp) => sum + (utf8(cp) || [0, 0, 0]).length, 0);
+      info.append(
+        el('p', 'detail__title', `Character ${number.format(selected + 1)} of ${number.format(analysis.graphemes.length)}`),
+        el('p', 'detail__sub', `${plural(cps.length, 'code point')} · ${plural(bytes, 'UTF-8 byte')} · ${plural(g.text.length, 'UTF-16 unit')}`),
+      );
+      head.append(glyph, info);
+
+      const table = el('table', 'cps');
+      table.append(el('caption', 'sr-only', 'Code points in this character'));
+      const thead = el('thead');
+      const hr = el('tr');
+      ['Code point', 'Name', 'UTF-8'].forEach((name) => { const th = el('th', '', name); th.scope = 'col'; hr.append(th); });
+      thead.append(hr);
+      const tbody = el('tbody');
+      const MAX_ROWS = 20;
+      cps.slice(0, MAX_ROWS).forEach((cp, i) => {
+        const flag = g.cpFlags ? g.cpFlags[i] : 0;
+        const tr = el('tr');
+        const th = el('th');
+        th.scope = 'row';
+        const look = el('span', 'cp-glyph');
+        look.setAttribute('aria-hidden', 'true');
+        const b = g.flags & F.MOJIBAKE ? null : cpBadge(cp, flag);
+        if (b && b.textContent.startsWith('U+')) { /* the code beside it says it all */ } else if (b) look.append(b);
+        else look.textContent = (/^\p{M}$/u.test(String.fromCodePoint(cp)) ? '\u25CC' : '') + String.fromCodePoint(cp);
+        th.append(look, el('span', 'cp-code', `U+${hex(cp)}`));
+        const name = nameOf(cp);
+        const td = el('td');
+        td.append(name ? el('span', 'cp-name', name) : el('span', 'cp-desc', describe(cp)));
+        const gc = category(cp);
+        td.append(el('span', 'cp-kind', `${gc} · ${GC_NAMES[gc]} · ${script(cp)}`));
+        const bytesOf = utf8(cp);
+        tr.append(th, td, el('td', 'cp-bytes', bytesOf ? byteText(bytesOf) : 'none'));
+        tbody.append(tr);
+      });
+      table.append(thead, tbody);
+
+      const parts = [head, table];
+      if (cps.length > MAX_ROWS) parts.push(el('p', 'note', `And ${plural(cps.length - MAX_ROWS, 'more code point')}.`));
+      const notes = el('ul', 'notes');
+      notesFor(g).forEach((text) => notes.append(el('li', '', text)));
+      parts.push(notes);
+
+      const rows = el('ul', 'rows');
+      rows.setAttribute('aria-label', 'Escapes');
+      const esc = escapes(g.text);
+      [['JavaScript', esc.js], ['JSON, Java, C#', esc.json], ['Python', esc.python], ['HTML', esc.html], ['CSS', esc.css], ['URL', esc.url]].forEach(([label, value]) => {
+        const li = el('li', 'row');
+        li.append(el('span', 'row__label', label));
+        if (value === null) {
+          li.append(el('span', 'row__value row__value--none', 'Can’t be written this way'));
+        } else {
+          li.append(el('code', 'row__value', value));
+          const copy = el('button', 'btn btn--small', 'Copy');
+          copy.type = 'button';
+          copy.dataset.copy = value;
+          copy.setAttribute('aria-label', `Copy ${label} escape`);
+          li.append(copy);
+        }
+        rows.append(li);
+      });
+      parts.push(rows, el('p', 'note', ''));
+      parts[parts.length - 1].id = 'copy-note';
+      parts[parts.length - 1].setAttribute('role', 'status');
+      box.append(...parts);
+    }
+
+    function select(i, { focus = false, announce = false, scroll = false } = {}) {
+      const view = $('view');
+      const old = view.querySelector('[aria-selected="true"]');
+      if (old) old.removeAttribute('aria-selected');
+      selected = i;
+      const option = $(`ch-${i}`);
+      if (option) {
+        option.setAttribute('aria-selected', 'true');
+        view.setAttribute('aria-activedescendant', option.id);
+        if (scroll) option.scrollIntoView({ block: 'nearest' });
+      } else {
+        view.removeAttribute('aria-activedescendant');
+      }
+      renderDetail();
+      if (focus) view.focus({ preventScroll: !scroll });
+      if (announce && analysis.graphemes[i]) {
+        const cps = codePoints(analysis.graphemes[i].text);
+        $('live').textContent = cps.slice(0, 4).map((cp) => nameOf(cp) || describe(cp)).join(' + ') + (cps.length > 4 ? ' …' : '');
+      }
+    }
+
+    // The first thing worth looking at: a warning if there is one, otherwise the start
+    function firstInteresting() {
+      const items = findingList().filter((item) => item.first >= 0 && item.first < MAX_VIEW);
+      return items.length ? items[0].first : 0;
+    }
+
+    function run({ reselect = false } = {}) {
+      analysis = analyze($('text').value);
+      renderStats();
+      renderFindings();
+      renderView();
+      const last = Math.min(analysis.graphemes.length, MAX_VIEW) - 1;
+      select(reselect ? firstInteresting() : Math.max(0, Math.min(selected, last)));
+    }
+
+    const save = () => store.set({ text: $('text').value });
+    function hideUndo() {
+      undoText = null;
+      $('fix-bar').hidden = true;
+      $('fix-text').textContent = '';
+    }
+
+    const DONE = {
+      hidden: (n) => `Removed ${plural(n, 'hidden character')}.`,
+      bidi: (n) => `Removed ${plural(n, 'direction control')}.`,
+      control: (n) => `Removed ${plural(n, 'control character')}.`,
+      surrogate: (n) => `Removed ${plural(n, 'lone surrogate')}.`,
+      space: (n) => `Replaced ${plural(n, 'unusual space')}.`,
+      smart: (n) => `Replaced ${plural(n, 'punctuation mark')}.`,
+      nfc: (n) => `Normalized ${plural(n, 'character')}.`,
+      look: (n) => `Replaced ${plural(n, 'look-alike letter')}.`,
+      styled: (n) => `Replaced ${plural(n, 'styled letter')}.`,
+      mojibake: (n) => `Fixed ${plural(n, 'garbled sequence')}.`,
+    };
+    function fix(kind) {
+      const before = $('text').value;
+      const result = applyFix(kind, before);
+      if (result.text === before) return;
+      $('text').value = result.text;
+      save();
+      run({ reselect: true });
+      undoText = before;
+      $('fix-text').textContent = DONE[kind](result.count);
+      $('fix-bar').hidden = false;
+      $('undo').focus();
+    }
+
+    $('findings').addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      if (button.dataset.show) select(Number(button.dataset.show), { focus: true, announce: true, scroll: true });
+      if (button.dataset.fix) fix(button.dataset.fix);
+    });
+    $('undo').addEventListener('click', () => {
+      if (undoText === null) return;
+      $('text').value = undoText;
+      hideUndo();
+      save();
+      run({ reselect: true });
+      $('text').focus();
+    });
+
+    $('text').addEventListener('input', () => {
+      hideUndo();
+      $('text-note').textContent = '';
+      save();
+      clearTimeout(timer);
+      if ($('text').value.length > 20000) timer = setTimeout(run, 200);
+      else run();
+    });
+    document.querySelectorAll('[data-example]').forEach((button) => button.addEventListener('click', () => {
+      $('text').value = EXAMPLES[button.dataset.example];
+      hideUndo();
+      $('text-note').textContent = '';
+      save();
+      run({ reselect: true });
+    }));
+
+    const view = $('view');
+    view.addEventListener('click', (event) => {
+      const option = event.target.closest('.ch');
+      if (option && view.contains(option)) select(Number(option.dataset.i), { focus: true });
+    });
+    view.addEventListener('keydown', (event) => {
+      const last = Math.min(analysis.graphemes.length, MAX_VIEW) - 1;
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      let next = null;
+      if (step) next = selected + step;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = last;
+      if (next === null || last < 0) return;
+      event.preventDefault();
+      select(Math.max(0, Math.min(last, next)), { announce: true, scroll: true });
+    });
+
+    async function copyText(text, noteEl, done) {
+      try {
+        await navigator.clipboard.writeText(text);
+        noteEl.textContent = done;
+      } catch {
+        noteEl.textContent = 'Couldn’t copy automatically. Select the text and copy it instead.';
+      }
+    }
+    $('copy-text').addEventListener('click', () => copyText($('text').value, $('text-note'), 'Copied the text.'));
+    $('detail').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-copy]');
+      if (button) copyText(button.dataset.copy, $('copy-note'), 'Copied.');
+    });
+
+    const saved = store.get();
+    $('text').value = saved && typeof saved.text === 'string' ? saved.text : EXAMPLES.start;
+    run({ reselect: true });
+  })();
+  </script>
+</body>
+</html>
