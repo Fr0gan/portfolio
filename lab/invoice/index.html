@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Use the light/dark choice saved on the homepage -->
+  <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+  <title>Invoice Generator | Logan Loftus</title>
+  <meta name="description" content="Make a clean, printable invoice with line items, discounts, tax and partial payments, and save it as a PDF. Everything stays in your browser." />
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../projects/projects.css" />
+  <style>
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .toolbar { margin-bottom: 10px; }
+    .status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 1.6rem; margin-bottom: 14px; color: var(--muted); font-size: 0.9rem; }
+    .status[data-state="error"] { color: var(--danger); }
+    .linkish { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 500; text-decoration: underline; cursor: pointer; }
+
+    .layout { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: start; gap: 20px; }
+    .editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .panel__title { font-family: var(--font-head); font-size: 1.05rem; }
+    .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0; }
+    .group > label, .group__label { color: var(--muted); font-size: 0.86rem; font-weight: 500; }
+    .input, .textarea, .editor .select {
+      width: 100%;
+      min-width: 0;
+      min-height: 2.5rem;
+      padding: 7px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.95rem;
+    }
+    .textarea { resize: vertical; line-height: 1.45; }
+    .input:focus, .textarea:focus, .editor .select:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .input[aria-invalid="true"] { border-color: var(--danger); }
+    .num { font-variant-numeric: tabular-nums; }
+    .hint { color: var(--muted); font-size: 0.85rem; }
+    .hint:empty { display: none; }
+    .hint[data-state="error"] { color: var(--danger); }
+    .hint[data-state="warn"] { color: var(--warning); }
+
+    .items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; list-style: none; }
+    .item {
+      display: grid;
+      grid-template-columns: minmax(4.5rem, 0.8fr) minmax(6rem, 1.2fr) minmax(0, 1.2fr) auto;
+      grid-template-areas: "desc desc desc del" "qty price amount amount";
+      gap: 8px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface-2);
+    }
+    .item__desc { grid-area: desc; }
+    .item__qty { grid-area: qty; }
+    .item__price { grid-area: price; }
+    .item__amount { grid-area: amount; align-self: end; padding-bottom: 8px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .item__remove { grid-area: del; }
+    .item__field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; color: var(--muted); font-size: 0.78rem; font-weight: 500; }
+    .icon-btn {
+      display: grid;
+      place-items: center;
+      width: 2.5rem;
+      height: 2.5rem;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: none;
+      color: var(--muted);
+      font-size: 1.25rem;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .icon-btn:hover { border-color: var(--border-strong); color: var(--danger); }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+    .suffix { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+    .suffix .input { width: 7rem; }
+    .discount-input { flex: 1 1 7rem; width: auto; }
+
+    .preview { position: sticky; top: 72px; }
+    .preview__label { margin-bottom: 8px; color: var(--muted); font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; }
+
+    /* The invoice itself is a white page in both themes, like the paper it prints on */
+    .paper {
+      --ink: #151922;
+      --ink-muted: #586174;
+      --ink-soft: #6b7280;
+      --rule: #dfe3ea;
+      --brand: #2742d6;
+      container-type: inline-size;
+      padding: 36px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #ffffff;
+      color: var(--ink);
+      font-size: 0.86rem;
+      line-height: 1.5;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 10px 28px rgba(0, 0, 0, 0.07);
+    }
+    .inv-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding-bottom: 18px; border-bottom: 2px solid var(--ink); }
+    .inv-title { color: var(--brand); font-family: var(--font-head); font-size: 2em; font-weight: 700; line-height: 1.1; letter-spacing: -0.01em; }
+    .inv-number { margin-top: 4px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 0.95em; overflow-wrap: anywhere; }
+    .inv-from { max-width: 55%; text-align: right; }
+    .inv-strong { font-weight: 600; font-size: 1.05em; overflow-wrap: anywhere; }
+    .inv-lines { color: var(--ink-muted); white-space: pre-line; overflow-wrap: anywhere; }
+    .inv-meta { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px 28px; padding: 18px 0 22px; }
+    .inv-label { margin-bottom: 3px; color: var(--ink-muted); font-family: var(--font-mono); font-size: 0.72em; letter-spacing: 0.08em; text-transform: uppercase; }
+    .inv-dates { display: grid; grid-template-columns: auto auto; align-content: start; gap: 3px 18px; }
+    .inv-dates dt { color: var(--ink-muted); }
+    .inv-dates dd { text-align: right; font-variant-numeric: tabular-nums; }
+    .inv-dates .inv-due { font-weight: 700; }
+    .inv-table { overflow-x: auto; }
+    .inv-items { width: 100%; border-collapse: collapse; }
+    .inv-items th { padding: 6px 0 6px 12px; border-bottom: 1px solid var(--ink); color: var(--ink-muted); font-family: var(--font-mono); font-size: 0.72em; font-weight: 500; letter-spacing: 0.08em; text-align: right; text-transform: uppercase; white-space: nowrap; }
+    .inv-items td { padding: 9px 0 9px 12px; border-bottom: 1px solid var(--rule); text-align: right; vertical-align: top; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .inv-items th:first-child, .inv-items td:first-child { padding-left: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+    .inv-items td:first-child { width: 100%; }
+    .inv-items .inv-text td { color: var(--ink-muted); font-style: italic; }
+    .inv-totals { display: flex; justify-content: flex-end; margin-top: 10px; }
+    .inv-totals dl { display: grid; grid-template-columns: auto auto; gap: 4px 0; min-width: 55%; }   /* no column gap, so the total's rule runs unbroken */
+    .inv-totals dt { color: var(--ink-muted); }
+    .inv-totals dd { padding-left: 24px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .inv-totals .is-total { padding-top: 7px; border-top: 2px solid var(--ink); color: var(--ink); font-weight: 700; }
+    .inv-totals .is-balance { font-size: 1.12em; }
+    .inv-notes { margin-top: 26px; padding-top: 12px; border-top: 1px solid var(--rule); }
+    .inv-empty { padding: 14px 0; border-bottom: 1px solid var(--rule); color: var(--ink-soft); font-style: italic; }
+    .is-placeholder { color: var(--ink-soft) !important; font-style: italic; font-weight: 400 !important; }
+    @container (max-width: 440px) {
+      .inv-head { flex-direction: column; gap: 12px; }
+      .inv-from { max-width: none; text-align: left; }
+      .inv-meta { grid-template-columns: minmax(0, 1fr); }
+      .inv-dates { justify-content: start; }
+      .inv-dates dd { text-align: left; }
+      .inv-totals dl { min-width: 0; width: 100%; }
+    }
+
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: minmax(0, 1fr); }
+      .preview { position: static; }
+    }
+    @media (max-width: 600px) {
+      .paper { padding: 20px 18px; font-size: 0.8rem; }
+    }
+    @media (max-width: 400px) {
+      .grid2 { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    @media print {
+      @page { margin: 14mm; }
+      :root { color-scheme: light; }
+      body { background: #ffffff; }
+      .topbar, .page-head, .toolbar, .status, .editor, .footnote, .preview__label { display: none !important; }
+      .page { max-width: none; padding: 0; }
+      .layout { display: block; }
+      .preview { position: static; }
+      .paper { padding: 0; border: 0; border-radius: 0; box-shadow: none; font-size: 10pt; }
+      .inv-table { overflow: visible; }
+      .is-placeholder, .inv-empty { visibility: hidden; }
+      .inv-items tr, .inv-totals, .inv-notes { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="../../index.html">← Back to portfolio</a>
+    <span class="topbar__title">Lab · Invoice Generator</span>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>Invoice Generator</h1>
+      <p>Fill in the details and the invoice on the right updates as you type. Print it or save it as a PDF when it's ready. Your details are remembered for the next one, and nothing leaves your browser.</p>
+    </div>
+
+    <div class="toolbar">
+      <button class="btn btn--primary" id="print" type="button">Print or save as PDF</button>
+      <button class="btn" id="new" type="button">Next invoice</button>
+      <button class="btn" id="save" type="button">Save file</button>
+      <button class="btn" id="open" type="button">Open file</button>
+      <input id="file" type="file" accept=".json,application/json" hidden />
+      <span class="toolbar__spacer"></span>
+      <button class="btn" id="clear" type="button">Clear all</button>
+    </div>
+    <p class="status" id="status" role="status"></p>
+
+    <div class="layout">
+      <div class="editor">
+        <section class="panel" aria-labelledby="from-title">
+          <h2 class="panel__title" id="from-title">From</h2>
+          <div class="group"><label for="from-name">Your name or business</label><input class="input" id="from-name" data-bind="from.name" maxlength="120" autocomplete="organization" /></div>
+          <div class="group"><label for="from-details">Address and contact details</label><textarea class="textarea" id="from-details" data-bind="from.details" rows="3" maxlength="600"></textarea></div>
+        </section>
+
+        <section class="panel" aria-labelledby="to-title">
+          <h2 class="panel__title" id="to-title">Bill to</h2>
+          <div class="group"><label for="to-name">Client</label><input class="input" id="to-name" data-bind="to.name" maxlength="120" autocomplete="off" /></div>
+          <div class="group"><label for="to-details">Address and contact details</label><textarea class="textarea" id="to-details" data-bind="to.details" rows="3" maxlength="600"></textarea></div>
+        </section>
+
+        <section class="panel" aria-labelledby="details-title">
+          <h2 class="panel__title" id="details-title">Invoice</h2>
+          <div class="grid2">
+            <div class="group"><label for="number">Invoice number</label><input class="input" id="number" data-bind="number" maxlength="40" autocomplete="off" spellcheck="false" /></div>
+            <div class="group"><label for="currency">Currency</label><select class="select" id="currency" data-bind="currency"></select></div>
+            <div class="group"><label for="issued">Issue date</label><input class="input" id="issued" type="date" data-bind="issued" min="1900-01-01" max="9999-12-31" /></div>
+            <div class="group">
+              <label for="terms">Payment terms</label>
+              <select class="select" id="terms" data-bind="terms">
+                <option value="0">Due on receipt</option>
+                <option value="7">Net 7</option>
+                <option value="14">Net 14</option>
+                <option value="15">Net 15</option>
+                <option value="30">Net 30</option>
+                <option value="45">Net 45</option>
+                <option value="60">Net 60</option>
+                <option value="90">Net 90</option>
+                <option value="custom">Pick a date</option>
+              </select>
+            </div>
+            <div class="group" id="due-row" hidden><label for="due">Due date</label><input class="input" id="due" type="date" data-bind="due" min="1900-01-01" max="9999-12-31" /></div>
+          </div>
+          <p class="hint" id="due-note"></p>
+        </section>
+
+        <section class="panel" aria-labelledby="items-title">
+          <h2 class="panel__title" id="items-title">Items</h2>
+          <ol class="items" id="items"></ol>
+          <div class="row">
+            <button class="btn" id="add" type="button">Add an item</button>
+            <span class="hint" id="add-note"></span>
+          </div>
+          <p class="hint" id="items-note" data-state="error"></p>
+        </section>
+
+        <section class="panel" aria-labelledby="totals-title">
+          <h2 class="panel__title" id="totals-title">Discount, tax and payments</h2>
+          <div class="group">
+            <span class="group__label" id="discount-label">Discount</span>
+            <div class="row">
+              <div class="segmented" role="group" aria-label="Discount type">
+                <button type="button" data-discount="percent" aria-pressed="true">Percent</button>
+                <button type="button" data-discount="amount" aria-pressed="false">Amount</button>
+              </div>
+              <input class="input num discount-input" id="discount" data-bind="discount" inputmode="decimal" autocomplete="off" aria-labelledby="discount-label" aria-describedby="discount-note" />
+            </div>
+            <p class="hint" id="discount-note"></p>
+          </div>
+          <div class="grid2">
+            <div class="group"><label for="tax-name">Tax name</label><input class="input" id="tax-name" data-bind="taxName" maxlength="40" placeholder="Tax" autocomplete="off" /></div>
+            <div class="group">
+              <label for="tax-rate">Tax rate</label>
+              <span class="suffix"><input class="input num" id="tax-rate" data-bind="taxRate" inputmode="decimal" autocomplete="off" aria-describedby="tax-note" /> %</span>
+            </div>
+          </div>
+          <p class="hint" id="tax-note"></p>
+          <div class="group">
+            <label for="paid">Already paid, such as a deposit</label>
+            <input class="input num" id="paid" data-bind="paid" inputmode="decimal" autocomplete="off" aria-describedby="paid-note" />
+            <p class="hint" id="paid-note"></p>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="notes-title">
+          <h2 class="panel__title" id="notes-title">Notes</h2>
+          <div class="group"><label for="notes">Payment instructions or a thank-you</label><textarea class="textarea" id="notes" data-bind="notes" rows="3" maxlength="1000"></textarea></div>
+        </section>
+      </div>
+
+      <div class="preview">
+        <p class="preview__label" aria-hidden="true">Preview</p>
+        <article class="paper" id="paper" aria-label="Invoice preview"></article>
+      </div>
+    </div>
+
+    <p class="footnote">A Lab experiment, written in plain JavaScript. Amounts are worked out exactly in whole cents, or in whatever the currency's smallest unit is, such as whole yen or thousandths of a dinar. Each line is quantity × unit price rounded once, tax is rounded once on the discounted subtotal, and halves round away from zero, so the totals always add up. Numbers can be typed the way your region writes them. Printing hides everything but the invoice, and the PDF is named after the invoice. Your invoice is remembered in this browser, and Save file keeps a copy you can open again later. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/invoice" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+  </main>
+
+  <script>
+  (() => {
+    // ---------- Money ----------
+    const MAX_ITEMS = 100;
+    const BLANK = Object.freeze({ blank: true });
+    const pow10 = (n) => 10n ** BigInt(n);
+    const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    // Reads a typed number exactly, as whole units and a count of decimals: '1,234.5' → { units: 12345n, scale: 1 }.
+    // Blank gives BLANK and anything that isn't a plain number gives null. `decimal` is the region's
+    // decimal mark; the other usual marks group thousands, and only in proper groups of three.
+    function parseDecimal(text, { decimal = '.', maxInt = 12, maxFrac = 6, negative = true } = {}) {
+      let s = String(text).trim()
+        .replace(/^([-−]?)\s*[$€£¥₹]\s*/, '$1')
+        .replace(/\s*[$€£¥₹]$/, '');
+      if (s === '') return BLANK;
+      const group = decimal === ',' ? "[. \u00a0\u202f']" : "[, \u00a0\u202f']";
+      const re = new RegExp(`^([-−])?(\\d{1,3}(?:${group}\\d{3})+|\\d*)(?:${escapeRe(decimal)}(\\d*))?$`);
+      // Where the decimal mark is a comma, a lone point is still read as a decimal point: 12.5
+      const m = re.exec(s) || (decimal !== '.' ? /^([-−])?(\d*)\.(\d*)$/.exec(s) : null);
+      if (!m) return null;
+      const int = m[2].replace(/\D/g, '');
+      const frac = m[3] || '';
+      if (!int && !frac) return null;
+      if (m[1] && !negative) return null;
+      if (int.replace(/^0+/, '').length > maxInt || frac.length > maxFrac) return null;
+      const units = BigInt(int + frac);
+      return { units: m[1] ? -units : units, scale: frac.length };
+    }
+
+    // Rounds `units` at `scale` decimals to `to` decimals, halves away from zero
+    function roundTo(units, scale, to) {
+      if (scale <= to) return units * pow10(to - scale);
+      const d = pow10(scale - to);
+      let q = units / d;
+      const r = units % d;
+      if ((r < 0n ? -r : r) * 2n >= d) q += units < 0n ? -1n : 1n;
+      return q;
+    }
+
+    // Whole units at `scale` decimals as a plain decimal string: (-12345n, 2) → '-123.45'
+    function decString(units, scale) {
+      const neg = units < 0n;
+      let s = (neg ? -units : units).toString();
+      if (scale > 0) {
+        s = s.padStart(scale + 1, '0');
+        s = `${s.slice(0, -scale)}.${s.slice(-scale)}`;
+      }
+      return (neg ? '-' : '') + s;
+    }
+
+    const isPercent = (d) => d !== null && d !== BLANK && d.units <= 100n * pow10(d.scale);
+
+    // Everything in the currency's smallest unit (`minor` decimals), as BigInt
+    function calculate(s, minor, decimal = '.') {
+      const lines = s.items.map((item) => {
+        const description = String(item.description).trim();
+        const qty = parseDecimal(item.qty, { decimal, maxInt: 9, maxFrac: 4 });
+        const price = parseDecimal(item.price, { decimal, maxInt: 12, maxFrac: 6 });
+        const bad = [];
+        if (qty === null) bad.push('qty');
+        if (price === null) bad.push('price');
+        const q = qty === BLANK || qty === null ? { units: 1n, scale: 0 } : qty;
+        const amount = bad.length || price === BLANK ? null : roundTo(q.units * price.units, q.scale + price.scale, minor);
+        return {
+          id: item.id,
+          description,
+          qty: q,
+          price: price === BLANK || price === null ? null : price,
+          amount,
+          bad,
+          empty: !bad.length && !description && price === BLANK,
+          textOnly: !bad.length && !!description && price === BLANK,
+        };
+      });
+      const subtotal = lines.reduce((sum, l) => sum + (l.amount ?? 0n), 0n);
+      const problems = {};
+      const warnings = [];
+
+      let discount = 0n;
+      let discountRate = null;
+      const percent = s.discountMode !== 'amount';
+      const d = percent
+        ? parseDecimal(s.discount, { decimal, maxInt: 3, maxFrac: 4, negative: false })
+        : parseDecimal(s.discount, { decimal, maxInt: 12, maxFrac: minor, negative: false });
+      if (d === null || (percent && d !== BLANK && !isPercent(d))) problems.discount = true;
+      else if (d !== BLANK && d.units !== 0n) {
+        if (percent) {
+          discountRate = d;
+          discount = roundTo(subtotal * d.units, d.scale + 2, 0);
+        } else {
+          discount = roundTo(d.units, d.scale, minor);
+          const cap = subtotal > 0n ? subtotal : 0n;
+          if (discount > cap) { discount = cap; warnings.push('discount-capped'); }
+        }
+      }
+      const taxable = subtotal - discount;
+
+      let tax = 0n;
+      let taxRate = null;
+      const r = parseDecimal(s.taxRate, { decimal, maxInt: 3, maxFrac: 4, negative: false });
+      if (r === null || (r !== BLANK && !isPercent(r))) problems.tax = true;
+      else if (r !== BLANK && r.units !== 0n) {
+        taxRate = r;
+        tax = roundTo(taxable * r.units, r.scale + 2, 0);
+      }
+      const total = taxable + tax;
+
+      let paid = 0n;
+      const p = parseDecimal(s.paid, { decimal, maxInt: 12, maxFrac: minor, negative: false });
+      if (p === null) problems.paid = true;
+      else if (p !== BLANK) paid = roundTo(p.units, p.scale, minor);
+      const balance = total - paid;
+      if (paid > 0n && balance < 0n) warnings.push('overpaid');
+
+      return { lines, subtotal, discount, discountRate, taxable, tax, taxRate, total, paid, balance, problems, warnings };
+    }
+
+    // Dates are plain YYYY-MM-DD strings, worked out in UTC so no time zone can shift them
+    function validDate(iso) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+      const [y, m, d] = iso.split('-').map(Number);
+      const t = new Date(Date.UTC(y, m - 1, d));
+      return y >= 1900 && t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+    }
+    function addDays(iso, days) {
+      if (!validDate(iso)) return '';
+      const [y, m, d] = iso.split('-').map(Number);
+      const out = new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+      return validDate(out) ? out : '';
+    }
+
+    // The next number after INV-0041 is INV-0042; the digits keep their width until they run out
+    function nextNumber(current) {
+      const s = String(current).trim();
+      if (!s) return 'INV-0001';
+      const m = /^(.*?)(\d+)(\D*)$/.exec(s);
+      if (!m) return `${s}-2`;
+      const next = (BigInt(m[2]) + 1n).toString().padStart(m[2].length, '0');
+      return `${m[1]}${next}${m[3]}`;
+    }
+
+    // ---------- Page ----------
+    const STORE = 'invoice-generator';
+    const $ = (id) => document.getElementById(id);
+    const LOCALE = navigator.language || 'en-US';
+    const DECIMAL = (new Intl.NumberFormat(LOCALE).formatToParts(1.5).find((p) => p.type === 'decimal') || { value: '.' }).value;
+    const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'CHF', 'JPY', 'CNY', 'INR', 'MXN', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'ZAR', 'SGD', 'HKD', 'KRW', 'AED', 'KWD'];
+    const TERMS = ['0', '7', '14', '15', '30', '45', '60', '90', 'custom'];
+    const DATE = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeZone: 'UTC' });
+    const formatDate = (iso) => (validDate(iso) ? DATE.format(new Date(`${iso}T00:00:00Z`)) : '');
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+    let nextId = 1;
+    const blankItem = () => ({ id: nextId++, description: '', qty: '', price: '' });
+    function today() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    const blankState = () => ({
+      v: 1,
+      from: { name: '', details: '' },
+      to: { name: '', details: '' },
+      number: 'INV-0001',
+      issued: today(),
+      terms: '30',
+      due: '',
+      currency: 'USD',
+      items: [blankItem()],
+      discountMode: 'percent',
+      discount: '',
+      taxName: '',
+      taxRate: '',
+      paid: '',
+      notes: '',
+    });
+    // What a first visit shows, so there's something to look at straight away
+    function exampleState() {
+      const dot = (s) => s.replace(/\./g, DECIMAL);
+      return {
+        ...blankState(),
+        from: { name: 'Maple Street Design', details: 'Jordan Avery\n214 Maple Street, Springfield\nhello@maplestreet.example' },
+        to: { name: 'Riverbend Coffee Co.', details: 'Accounts Payable\n88 Harbor Road, Riverside' },
+        number: 'INV-0042',
+        items: [
+          { id: nextId++, description: 'Brand identity: logo, colors and type', qty: '1', price: dot('1800.00') },
+          { id: nextId++, description: 'Website design and build (hours)', qty: dot('32.5'), price: dot('85.00') },
+          { id: nextId++, description: 'Business cards, 500 per box', qty: '2', price: dot('64.75') },
+        ],
+        taxName: 'Sales tax',
+        taxRate: dot('8.25'),
+        paid: dot('1000.00'),
+        notes: 'Thank you for your business. Please pay by bank transfer to account 12-3456-7890123, quoting the invoice number.',
+      };
+    }
+
+    // Anything read back from storage or a file is checked field by field
+    function sanitize(raw) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+      const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+      const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+      const s = blankState();
+      s.from = { name: str(obj(raw.from).name, 120), details: str(obj(raw.from).details, 600) };
+      s.to = { name: str(obj(raw.to).name, 120), details: str(obj(raw.to).details, 600) };
+      s.number = str(raw.number, 40);
+      s.issued = typeof raw.issued === 'string' && (raw.issued === '' || validDate(raw.issued)) ? raw.issued : today();
+      s.terms = TERMS.includes(String(raw.terms)) ? String(raw.terms) : '30';
+      s.due = typeof raw.due === 'string' && validDate(raw.due) ? raw.due : '';
+      s.currency = CURRENCIES.includes(raw.currency) ? raw.currency : 'USD';
+      s.discountMode = raw.discountMode === 'amount' ? 'amount' : 'percent';
+      for (const k of ['discount', 'taxRate', 'paid']) s[k] = str(raw[k], 40);
+      s.taxName = str(raw.taxName, 40);
+      s.notes = str(raw.notes, 1000);
+      const items = Array.isArray(raw.items) ? raw.items.slice(0, MAX_ITEMS) : [];
+      s.items = items.map((it) => ({ id: nextId++, description: str(obj(it).description, 300), qty: str(obj(it).qty, 40), price: str(obj(it).price, 40) }));
+      if (!s.items.length) s.items = [blankItem()];
+      return s;
+    }
+
+    let state;
+    try { state = sanitize(JSON.parse(localStorage.getItem(STORE))); } catch { state = null; }
+    if (!state) state = exampleState();
+
+    // ---------- Formatting ----------
+    let fmt;
+    function setFormatters() {
+      const money = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: state.currency });
+      const minor = money.resolvedOptions().maximumFractionDigits;
+      const price = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: state.currency, minimumFractionDigits: minor, maximumFractionDigits: Math.max(minor, 6) });
+      const qty = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 4 });
+      const pct = new Intl.NumberFormat(LOCALE, { style: 'percent', maximumFractionDigits: 4 });
+      fmt = {
+        minor,
+        money: (v) => money.format(decString(v, minor)),
+        price: (d) => price.format(decString(d.units, d.scale)),
+        qty: (d) => qty.format(decString(d.units, d.scale)),
+        pct: (d) => pct.format(decString(d.units, d.scale + 2)),
+      };
+      const zero = decString(0n, minor).replace('.', DECIMAL);
+      $('paid').placeholder = zero;
+      $('discount').placeholder = state.discountMode === 'amount' ? zero : '0';
+      $('tax-rate').placeholder = '0';
+    }
+
+    function fillCurrencies() {
+      let names = null;
+      try { names = new Intl.DisplayNames([LOCALE], { type: 'currency' }); } catch { /* older browsers show codes */ }
+      for (const code of CURRENCIES) {
+        const option = document.createElement('option');
+        option.value = code;
+        option.textContent = names ? `${code} · ${names.of(code)}` : code;
+        $('currency').append(option);
+      }
+    }
+
+    // ---------- Editor ----------
+    const getPath = (path) => path.split('.').reduce((o, k) => o[k], state);
+    function setPath(path, value) {
+      const keys = path.split('.');
+      const last = keys.pop();
+      keys.reduce((o, k) => o[k], state)[last] = value;
+    }
+
+    function fillFields() {
+      document.querySelectorAll('[data-bind]').forEach((el) => { el.value = getPath(el.dataset.bind); });
+      document.querySelectorAll('[data-discount]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.discount === state.discountMode)));
+    }
+
+    function renderItems(focus) {
+      const list = $('items');
+      list.innerHTML = '';
+      state.items.forEach((item, i) => {
+        const n = i + 1;
+        const li = document.createElement('li');
+        li.className = 'item';
+        li.dataset.id = String(item.id);
+        li.innerHTML = `
+          <label class="visually-hidden" for="desc-${item.id}">Item ${n} description</label>
+          <input class="input item__desc" id="desc-${item.id}" data-field="description" maxlength="300" placeholder="Description" autocomplete="off" />
+          <label class="item__field item__qty"><span>Qty<span class="visually-hidden"> for item ${n}</span></span><input class="input num" data-field="qty" inputmode="decimal" placeholder="1" autocomplete="off" /></label>
+          <label class="item__field item__price"><span>Unit price<span class="visually-hidden"> for item ${n}</span></span><input class="input num" data-field="price" inputmode="decimal" autocomplete="off" /></label>
+          <output class="item__amount" aria-label="Item ${n} amount"></output>
+          <button class="icon-btn item__remove" type="button" data-remove aria-label="Remove item ${n}">×</button>`;
+        for (const field of ['description', 'qty', 'price']) li.querySelector(`[data-field="${field}"]`).value = item[field];
+        li.querySelector('[data-field="price"]').placeholder = decString(0n, fmt.minor).replace('.', DECIMAL);
+        list.append(li);
+      });
+      const full = state.items.length >= MAX_ITEMS;
+      $('add').disabled = full;
+      $('add-note').textContent = full ? `An invoice can have up to ${MAX_ITEMS} items.` : '';
+      if (focus) focus();
+    }
+
+    function setNote(id, text, level = '') {
+      $(id).textContent = text;
+      if (level) $(id).dataset.state = level; else delete $(id).dataset.state;
+    }
+
+    const dueDate = () => (state.terms === 'custom' ? state.due : addDays(state.issued, Number(state.terms)));
+
+    // ---------- Invoice ----------
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+    // Shows a muted stand-in where something hasn't been filled in yet; printing hides it
+    const orPlaceholder = (node, value, placeholder) => {
+      if (value) node.textContent = value;
+      else { node.textContent = placeholder; node.classList.add('is-placeholder'); }
+      return node;
+    };
+
+    function renderPaper(calc) {
+      const paper = $('paper');
+      paper.innerHTML = '';
+      const due = dueDate();
+
+      const head = el('header', 'inv-head');
+      const titleBox = el('div');
+      titleBox.append(el('p', 'inv-title', 'Invoice'), orPlaceholder(el('p', 'inv-number'), state.number.trim(), 'No number'));
+      const from = el('div', 'inv-from');
+      from.append(orPlaceholder(el('p', 'inv-strong'), state.from.name.trim(), 'Your name or business'));
+      if (state.from.details.trim()) from.append(el('p', 'inv-lines', state.from.details.trim()));
+      head.append(titleBox, from);
+
+      const meta = el('div', 'inv-meta');
+      const to = el('div');
+      to.append(el('p', 'inv-label', 'Bill to'), orPlaceholder(el('p', 'inv-strong'), state.to.name.trim(), 'Client'));
+      if (state.to.details.trim()) to.append(el('p', 'inv-lines', state.to.details.trim()));
+      const dates = el('dl', 'inv-dates');
+      const pair = (label, value, className) => {
+        dates.append(el('dt', '', label));
+        dates.append(el('dd', className || '', value));
+      };
+      if (validDate(state.issued)) pair('Issued', formatDate(state.issued));
+      if (state.terms === '0' && validDate(state.issued)) pair('Due', 'On receipt');
+      else if (validDate(due)) pair('Due', formatDate(due));
+      pair(calc.paid ? 'Balance due' : 'Amount due', fmt.money(calc.balance), 'inv-due');
+      meta.append(to, dates);
+
+      const shown = calc.lines.filter((l) => !l.empty && !l.bad.length);
+      const tableBox = el('div', 'inv-table');
+      if (shown.length) {
+        const table = el('table', 'inv-items');
+        const thead = el('thead');
+        const hr = el('tr');
+        for (const h of ['Description', 'Qty', 'Unit price', 'Amount']) {
+          const th = el('th', '', h);
+          th.scope = 'col';
+          hr.append(th);
+        }
+        thead.append(hr);
+        const tbody = el('tbody');
+        for (const line of shown) {
+          const tr = el('tr', line.textOnly ? 'inv-text' : '');
+          tr.append(el('td', '', line.description || '—'));
+          tr.append(el('td', '', line.textOnly ? '' : fmt.qty(line.qty)));
+          tr.append(el('td', '', line.textOnly ? '' : fmt.price(line.price)));
+          tr.append(el('td', '', line.textOnly ? '' : fmt.money(line.amount)));
+          tbody.append(tr);
+        }
+        table.append(thead, tbody);
+        tableBox.append(table);
+      } else {
+        tableBox.append(el('p', 'inv-empty', 'Items you add will show here.'));
+      }
+
+      const totals = el('div', 'inv-totals');
+      const dl = el('dl');
+      const row = (label, value, className = '') => {
+        dl.append(el('dt', className, label));
+        dl.append(el('dd', className, value));
+      };
+      const extras = calc.discount || calc.taxRate;
+      if (extras) row('Subtotal', fmt.money(calc.subtotal));
+      if (calc.discount) row(calc.discountRate ? `Discount (${fmt.pct(calc.discountRate)})` : 'Discount', fmt.money(-calc.discount));
+      if (calc.taxRate) row(`${state.taxName.trim() || 'Tax'} (${fmt.pct(calc.taxRate)})`, fmt.money(calc.tax));
+      row('Total', fmt.money(calc.total), 'is-total');
+      if (calc.paid) {
+        row('Paid', fmt.money(-calc.paid));
+        row(calc.balance < 0n ? 'Credit' : 'Balance due', fmt.money(calc.balance < 0n ? -calc.balance : calc.balance), 'is-total is-balance');
+      }
+      totals.append(dl);
+
+      paper.append(head, meta, tableBox, totals);
+      if (state.notes.trim()) {
+        const notes = el('div', 'inv-notes');
+        notes.append(el('p', 'inv-label', 'Notes'), el('p', 'inv-lines', state.notes.trim()));
+        paper.append(notes);
+      }
+      markScrolling();
+    }
+
+    // Only when huge numbers make the items scroll sideways does the table become a keyboard stop
+    function markScrolling() {
+      const box = document.querySelector('#paper .inv-table');
+      if (!box) return;
+      const scrolls = box.scrollWidth > box.clientWidth + 1;
+      if (scrolls) {
+        box.tabIndex = 0;
+        box.setAttribute('role', 'region');
+        box.setAttribute('aria-label', 'Items, scrolls sideways');
+      } else {
+        box.removeAttribute('tabindex');
+        box.removeAttribute('role');
+        box.removeAttribute('aria-label');
+      }
+    }
+
+    // ---------- Updating ----------
+    let saveTimer = 0;
+    function refresh() {
+      const calc = calculate(state, fmt.minor, DECIMAL);
+
+      let bad = 0;
+      calc.lines.forEach((line) => {
+        const li = $('items').querySelector(`[data-id="${line.id}"]`);
+        if (!li) return;
+        for (const field of ['qty', 'price']) li.querySelector(`[data-field="${field}"]`).setAttribute('aria-invalid', String(line.bad.includes(field)));
+        bad += line.bad.length;
+        li.querySelector('output').textContent = line.amount === null ? '' : fmt.money(line.amount);
+      });
+      setNote('items-note', bad ? `${plural(bad, 'number needs', 'numbers need')} fixing. ${bad === 1 ? 'That line is' : 'Those lines are'} left out until then.` : '', 'error');
+
+      $('discount').setAttribute('aria-invalid', String(!!calc.problems.discount));
+      setNote('discount-note',
+        calc.problems.discount ? (state.discountMode === 'amount' ? `Enter an amount${fmt.minor ? ` with up to ${fmt.minor} decimals` : ' in whole units'}.` : 'Enter a percentage from 0 to 100.')
+          : calc.warnings.includes('discount-capped') ? 'That’s more than the subtotal, so the discount stops at the subtotal.' : '',
+        calc.problems.discount ? 'error' : 'warn');
+      $('tax-rate').setAttribute('aria-invalid', String(!!calc.problems.tax));
+      setNote('tax-note', calc.problems.tax ? 'Enter a tax rate from 0 to 100.' : '', 'error');
+      $('paid').setAttribute('aria-invalid', String(!!calc.problems.paid));
+      setNote('paid-note',
+        calc.problems.paid ? `Enter an amount${fmt.minor ? ` with up to ${fmt.minor} decimals` : ' in whole units'}.`
+          : calc.warnings.includes('overpaid') ? 'That’s more than the total, so the invoice shows a credit.' : '',
+        calc.problems.paid ? 'error' : 'warn');
+
+      $('due-row').hidden = state.terms !== 'custom';
+      const due = dueDate();
+      if (!validDate(state.issued)) setNote('due-note', 'Pick an issue date to work out the due date.', 'warn');
+      else if (state.terms === 'custom' && !validDate(due)) setNote('due-note', 'Pick a due date.', 'warn');
+      else if (state.terms === 'custom' && due < state.issued) setNote('due-note', 'The due date is before the issue date.', 'warn');
+      else if (state.terms === '0') setNote('due-note', 'Due as soon as it’s received.');
+      else setNote('due-note', `Due ${formatDate(due)}.`);
+
+      renderPaper(calc);
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(save, 250);
+      return calc;
+    }
+    function save() {
+      clearTimeout(saveTimer);
+      try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* private mode: nothing is kept */ }
+    }
+
+    function renderAll() {
+      setFormatters();
+      fillFields();
+      renderItems();
+      refresh();
+    }
+
+    // ---------- Status and undo ----------
+    let undoState = null;
+    function status(message, { undo = false, error = false } = {}) {
+      const box = $('status');
+      box.textContent = message;
+      if (error) box.dataset.state = 'error'; else delete box.dataset.state;
+      if (undo) {
+        const b = el('button', 'linkish', 'Undo');
+        b.type = 'button';
+        b.id = 'undo';
+        b.addEventListener('click', () => {
+          if (!undoState) return;
+          state = undoState;
+          undoState = null;
+          renderAll();
+          save();
+          status('Undone.');
+          $('print').focus();
+        });
+        box.append(' ', b);
+      }
+    }
+    function replaceState(next, message) {
+      undoState = state;
+      state = next;
+      renderAll();
+      save();
+      status(message, { undo: true });
+    }
+
+    // ---------- Events ----------
+    document.querySelectorAll('[data-bind]').forEach((field) => {
+      field.addEventListener(field.tagName === 'SELECT' ? 'change' : 'input', () => {
+        const path = field.dataset.bind;
+        setPath(path, field.value);
+        if (path === 'terms' && field.value === 'custom' && !validDate(state.due)) {
+          state.due = addDays(state.issued, 30) || today();
+          $('due').value = state.due;
+        }
+        if (path === 'currency') { setFormatters(); renderItems(); }
+        refresh();
+      });
+    });
+    document.querySelectorAll('[data-discount]').forEach((b) => b.addEventListener('click', () => {
+      state.discountMode = b.dataset.discount;
+      document.querySelectorAll('[data-discount]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      setFormatters();
+      refresh();
+    }));
+
+    $('items').addEventListener('input', (e) => {
+      const li = e.target.closest('.item');
+      const item = li && state.items.find((it) => String(it.id) === li.dataset.id);
+      if (!item || !e.target.dataset.field) return;
+      item[e.target.dataset.field] = e.target.value;
+      refresh();
+    });
+    $('items').addEventListener('click', (e) => {
+      const button = e.target.closest('[data-remove]');
+      if (!button) return;
+      const index = state.items.findIndex((it) => String(it.id) === button.closest('.item').dataset.id);
+      state.items.splice(index, 1);
+      if (!state.items.length) state.items.push(blankItem());
+      // Focus moves to the item that took its place, or the one before, or Add
+      const target = state.items[Math.min(index, state.items.length - 1)];
+      renderItems(() => {
+        const next = target && $(`desc-${target.id}`);
+        (next || $('add')).focus();
+      });
+      refresh();
+    });
+    $('add').addEventListener('click', () => {
+      if (state.items.length >= MAX_ITEMS) return;
+      const item = blankItem();
+      state.items.push(item);
+      renderItems(() => $(`desc-${item.id}`).focus());
+      refresh();
+    });
+
+    $('print').addEventListener('click', () => window.print());
+    // The PDF a browser saves is named after the page title
+    let pageTitle = document.title;
+    window.addEventListener('beforeprint', () => {
+      pageTitle = document.title;
+      const client = state.to.name.trim();
+      document.title = `Invoice ${state.number.trim() || ''}${client ? ` – ${client}` : ''}`.replace(/\s+/g, ' ').trim();
+    });
+    window.addEventListener('afterprint', () => { document.title = pageTitle; });
+
+    $('new').addEventListener('click', () => {
+      const next = {
+        ...blankState(),
+        from: { ...state.from },
+        currency: state.currency,
+        terms: state.terms,
+        taxName: state.taxName,
+        taxRate: state.taxRate,
+        discountMode: state.discountMode,
+        notes: state.notes,
+        number: nextNumber(state.number),
+      };
+      replaceState(next, `Started invoice ${next.number}, keeping your details, terms, tax and notes.`);
+      $('to-name').focus();
+    });
+    $('clear').addEventListener('click', () => {
+      replaceState(blankState(), 'Cleared everything.');
+      $('from-name').focus();
+    });
+
+    $('save').addEventListener('click', () => {
+      save();
+      const name = `invoice-${(state.number.trim() || 'draft').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'draft'}.json`;
+      const plain = { ...state, items: state.items.map(({ description, qty, price }) => ({ description, qty, price })) };
+      const url = URL.createObjectURL(new Blob([JSON.stringify(plain, null, 2)], { type: 'application/json' }));
+      const a = el('a');
+      a.href = url;
+      a.download = name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status(`Saved ${name}. Open it here any time to pick up where you left off.`);
+    });
+    $('open').addEventListener('click', () => $('file').click());
+    $('file').addEventListener('change', async () => {
+      const file = $('file').files[0];
+      $('file').value = '';
+      if (!file) return;
+      let raw = null;
+      try { raw = file.size <= 1024 * 1024 ? JSON.parse(await file.text()) : null; } catch { raw = null; }
+      const next = raw && raw.v === 1 && Array.isArray(raw.items) ? sanitize(raw) : null;
+      if (!next) { status(`${file.name} isn’t an invoice saved from this page.`, { error: true }); return; }
+      replaceState(next, `Opened invoice ${next.number || file.name}.`);
+    });
+
+    let resizeTimer = 0;
+    window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(markScrolling, 150); });
+
+    fillCurrencies();
+    renderAll();
+  })();
+  </script>
+</body>
+</html>
