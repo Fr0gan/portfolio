@@ -98,6 +98,8 @@
     tbody tr:last-child td { border-bottom: 0; }
     tbody th { font-weight: 500; }
 
+    .term-note { color: var(--muted); font-size: 0.88rem; }
+    .term-note:empty { display: none; }
     @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
     @media (max-width: 420px) {
       th, td { padding: 6px 8px; font-size: 0.84rem; }
@@ -146,6 +148,7 @@
             </select>
           </div>
         </div>
+        <p class="term-note" id="term-note" role="status"></p>
         <div class="group">
           <label for="start">First payment</label>
           <input id="start" type="month" />
@@ -395,13 +398,33 @@
     }
 
     ['amount', 'rate', 'term', 'extra', 'start'].forEach((id) => $(id).addEventListener('input', update));
-    $('term-unit').addEventListener('change', update);
+    // Switching between years and months keeps the same length of loan: 30 years becomes 360 months
+    let unitShown = $('term-unit').value;
+    $('term-unit').addEventListener('change', () => {
+      const unit = $('term-unit').value;
+      const term = parseNumber($('term').value);
+      $('term-note').textContent = '';
+      if (Number.isInteger(term) && term > 0 && unit !== unitShown) {
+        if (unit === 'months') $('term').value = String(term * 12);
+        else if (term % 12 === 0) $('term').value = String(term / 12);
+        else {
+          // 18 months isn't a whole number of years, so it stays in months
+          $('term-unit').value = 'months';
+          $('term-note').textContent = `${number.format(term)} months isn’t a whole number of years, so the term stays in months.`;
+        }
+      }
+      unitShown = $('term-unit').value;
+      update();
+    });
+    $('term').addEventListener('input', () => { $('term-note').textContent = ''; });
     document.querySelectorAll('[data-preset]').forEach((button) => button.addEventListener('click', () => {
       const [amount, rate, years] = button.dataset.preset.split(' ');
       $('amount').value = number.format(Number(amount));
       $('rate').value = rate;
       $('term').value = years;
       $('term-unit').value = 'years';
+      unitShown = 'years';
+      $('term-note').textContent = '';
       $('extra').value = '';
       update();
     }));
@@ -450,7 +473,7 @@
       }
     });
     ['amount', 'rate', 'term', 'extra', 'start', 'term-unit'].forEach((id) => $(id).addEventListener('input', () => { $('share-note').textContent = ''; }));
-    window.addEventListener('hashchange', () => { if (loadLink()) { $('share-note').textContent = ''; update(); } });
+    window.addEventListener('hashchange', () => { if (loadLink()) { $('share-note').textContent = ''; unitShown = $('term-unit').value; update(); } });
 
     // Start with a shared link, the last numbers used here, or a typical mortgage
     const next = nextMonth();
@@ -464,6 +487,7 @@
       if (saved && saved.start) $('start').value = saved.start;
       $('extra').value = saved ? saved.extra : '';
     }
+    unitShown = $('term-unit').value;
     update();
   })();
   </script>

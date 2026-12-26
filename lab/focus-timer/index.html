@@ -109,7 +109,7 @@
   <main class="page">
     <div class="page-head">
       <h1>Focus Timer</h1>
-      <p>Work in focused blocks with short breaks between them, and a longer break after every few sessions. The timer keeps accurate time even if you switch tabs.</p>
+      <p>Work in focused blocks with short breaks between them, and a longer break after every few sessions. The timer keeps accurate time if you switch tabs, and carries on if you close the page.</p>
     </div>
 
     <div class="toolbar">
@@ -166,7 +166,7 @@
       </div>
     </details>
 
-    <p class="footnote">A Lab experiment. Timing is based on timestamps rather than counting ticks, so background tabs don't drift. Finished sessions are kept in this browser for 90 days. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/focus-timer" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+    <p class="footnote">A Lab experiment. Timing is based on timestamps rather than counting ticks, so background tabs don't drift, and a separate timer is set for the exact end, so the chime and notification are on time even when the browser slows background tabs down. A running or paused timer picks up where it left off if you reload or close the page, and a focus session that ends while the page is closed still counts. Finished sessions are kept in this browser for 90 days. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/focus-timer" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
   </main>
 
   <script>
@@ -231,7 +231,13 @@
     let remaining = settings.focus * 60000;
     let endAt = 0;
     let ticker = 0;
+    let endTimer = 0;
     let audio = null;
+
+    // The timer itself is saved too, so a reload or a closed tab doesn't lose it
+    const STATE_KEY = 'focus-timer-state';
+    const saveState = () => store.set(STATE_KEY, ticker ? { mode, endAt } : { mode, remaining });
+    const dayKeyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
     progress.style.strokeDasharray = String(CIRCUMFERENCE);
 
@@ -310,35 +316,52 @@
     }
 
     function tick() {
+      if (!ticker) return;
       remaining = endAt - Date.now();
       if (remaining <= 0) complete();
       else render();
     }
 
-    function start() {
+    // Sound can only start after a click or key press, so a restored timer waits for one
+    function unlockAudio() {
+      if (!settings.sound || !('AudioContext' in window)) return;
+      if (!audio) audio = new AudioContext();
+      if (audio.state === 'suspended') audio.resume().catch(() => {});
+    }
+
+    function start({ resumeAt = 0, note = '' } = {}) {
       if (ticker) return;
-      if (settings.sound && !audio && 'AudioContext' in window) audio = new AudioContext();
-      endAt = Date.now() + remaining;
+      if (!resumeAt) unlockAudio();
+      endAt = resumeAt || Date.now() + remaining;
       ticker = setInterval(tick, 250);
-      message.textContent = mode === 'focus' ? 'Focusing. Pause any time with the space bar.' : 'On a break. Step away from the screen.';
+      // Browsers slow repeating timers in background tabs, after a while to once a minute,
+      // but a single timeout set for the end still fires on time
+      clearTimeout(endTimer);
+      endTimer = setTimeout(tick, Math.max(0, endAt - Date.now()) + 15);
+      message.textContent = note || (mode === 'focus' ? 'Focusing. Pause any time with the space bar.' : 'On a break. Step away from the screen.');
+      saveState();
       render();
     }
 
     function pause() {
       if (!ticker) return;
       clearInterval(ticker);
+      clearTimeout(endTimer);
       ticker = 0;
       remaining = Math.max(0, endAt - Date.now());
       message.textContent = 'Paused.';
+      saveState();
       render();
     }
 
     function setMode(next, note) {
       clearInterval(ticker);
+      clearTimeout(endTimer);
       ticker = 0;
       mode = next;
       remaining = duration();
       if (note) message.textContent = note;
+      saveState();
       render();
     }
 
@@ -366,14 +389,44 @@
       } catch { /* some mobile browsers only allow notifications from a service worker */ }
     }
 
-    function complete() {
-      chime();
-      if (mode === 'focus') {
+    // Adds a finished focus session to the day it ended on; true when that's today
+    function countFocus(at = Date.now()) {
+      const day = dayKeyOf(new Date(at));
+      if (stats.date !== todayKey()) stats = { date: todayKey(), sessions: 0, minutes: 0, streak: 0 };
+      if (day === stats.date) {
         stats.sessions += 1;
         stats.minutes += settings.focus;
         stats.streak += 1;
         store.set(STATS_KEY, stats);
         recordToday();
+        return true;
+      }
+      const entry = history[day] || { sessions: 0, minutes: 0 };
+      history[day] = { sessions: entry.sessions + 1, minutes: entry.minutes + settings.focus };
+      recordToday();
+      return false;
+    }
+
+    const clockTime = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+    const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+    // A timer that ran out while the page was closed finishes as it would have, without the chime
+    function finishedAway(at) {
+      const d = new Date(at);
+      const when = dayKeyOf(d) === todayKey() ? `at ${clockTime.format(d)}` : `on ${shortDate.format(d)} at ${clockTime.format(d)}`;
+      if (mode !== 'focus') {
+        setMode('focus', `Your break ended ${when} while this page was closed. Ready for the next focus session?`);
+        return;
+      }
+      const today = countFocus(at);
+      const next = today && stats.streak % settings.every === 0 ? 'long' : 'short';
+      const breakOver = Date.now() - at >= duration(next);
+      setMode(breakOver ? 'focus' : next, `Your focus session finished ${when} while this page was closed, and it’s been counted. ${breakOver ? 'Ready for the next one?' : `Time for a ${LABELS[next].toLowerCase()}.`}`);
+    }
+
+    function complete() {
+      chime();
+      if (mode === 'focus') {
+        countFocus();
         const longNext = stats.streak % settings.every === 0;
         notify('Focus session complete', longNext ? 'You earned a long break.' : 'Time for a short break.');
         setMode(longNext ? 'long' : 'short', longNext
@@ -411,6 +464,7 @@
         store.set(SETTINGS_KEY, settings);
         // An unstarted timer takes the new length; a paused one keeps its progress
         if (key === mode && !ticker) remaining = remaining >= before ? duration() : Math.min(remaining, duration());
+        saveState();
         render();
       });
     });
@@ -442,7 +496,28 @@
       else setNotify(false, "Notifications are blocked for this site. You can allow them in your browser's site settings.");
     });
 
+    // Coming back to the tab shows the right time at once
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tick(); });
+
+    // Pick up a timer that was running or paused when the page was last open
     remaining = duration();
+    const saved = store.get(STATE_KEY);
+    if (saved && typeof saved === 'object' && Object.hasOwn(LABELS, saved.mode)) {
+      mode = saved.mode;
+      remaining = duration();
+      const now = Date.now();
+      if (Number.isFinite(saved.endAt)) {
+        if (saved.endAt <= now) finishedAway(saved.endAt);
+        else if (saved.endAt - now <= duration()) {
+          remaining = saved.endAt - now;
+          start({ resumeAt: saved.endAt, note: 'Picked up where you left off.' });
+          ['pointerdown', 'keydown'].forEach((type) => document.addEventListener(type, unlockAudio, { once: true }));
+        }
+      } else if (Number.isFinite(saved.remaining) && saved.remaining > 0 && saved.remaining < duration()) {
+        remaining = saved.remaining;
+        message.textContent = 'Paused where you left off.';
+      }
+    }
     render();
   })();
   </script>
