@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Use the light/dark choice saved on the homepage -->
+  <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+  <title>Link Inspector | Logan Loftus</title>
+  <meta name="description" content="Paste a link to see where it really goes, spot warning signs like look-alike domains and @ tricks, and strip tracking parameters. Nothing leaves your browser." />
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../projects/projects.css" />
+  <style>
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .panel__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+    .panel__title { font-family: var(--font-head); font-size: 1.1rem; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+    .input {
+      width: 100%;
+      min-height: 5.5rem;
+      padding: 10px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.92rem;
+      line-height: 1.5;
+      resize: vertical;
+      overflow-wrap: anywhere;
+    }
+    .input:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .examples { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: 0.88rem; }
+    .chip {
+      padding: 4px 11px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    .chip:hover { border-color: var(--accent); }
+    .note { color: var(--muted); font-size: 0.88rem; }
+    .note:empty { display: none; }
+    .note[data-state="error"] { color: var(--danger); }
+
+    .result {
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-2);
+      font-family: var(--font-mono);
+      font-size: 0.92rem;
+      line-height: 1.55;
+      overflow-wrap: anywhere;
+    }
+    .result .host { color: var(--accent); font-weight: 500; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+    .check { display: inline-flex; align-items: center; gap: 8px; font-size: 0.92rem; cursor: pointer; }
+    .changes { display: grid; gap: 4px; padding-left: 1.2em; color: var(--muted); font-size: 0.92rem; }
+    .changes:empty { display: none; }
+    .changes code, .finding code, .cell-mono { font-family: var(--font-mono); font-size: 0.88em; overflow-wrap: anywhere; }
+
+    .findings { display: grid; gap: 8px; list-style: none; }
+    .finding {
+      display: grid;
+      gap: 3px;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--muted);
+      border-radius: 8px;
+      background: var(--surface);
+    }
+    .finding[data-level="danger"] { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 6%, var(--surface)); }
+    .finding[data-level="warn"] { border-left-color: var(--warning); background: color-mix(in srgb, var(--warning) 6%, var(--surface)); }
+    .finding[data-level="info"] { border-left-color: var(--accent); }
+    .finding[data-level="ok"] { border-left-color: var(--success); }
+    .finding__title { font-weight: 600; }
+    .finding__text { color: var(--muted); font-size: 0.92rem; overflow-wrap: anywhere; }
+
+    .parts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 18px; }
+    .parts dt { color: var(--muted); font-size: 0.88rem; font-weight: 500; padding-top: 1px; }
+    .parts dd { font-family: var(--font-mono); font-size: 0.9rem; overflow-wrap: anywhere; }
+    .parts dd small { display: block; color: var(--muted); font-family: var(--font-body); font-size: 0.82rem; }
+    .parts .big { font-size: 1.05rem; font-weight: 500; }
+
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+    .params { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    .params th, .params td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    .params tr:last-child td { border-bottom: 0; }
+    .params th { color: var(--muted); font-family: var(--font-mono); font-size: 0.72rem; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; background: var(--surface-2); }
+    .params td:first-child, .params th:first-child { width: 1%; text-align: center; }
+    .params .cell-mono { min-width: 6rem; }
+    .params .is-removed td:not(:first-child) { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+    .badge {
+      display: inline-block;
+      margin-top: 3px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+      color: color-mix(in srgb, var(--warning) 70%, var(--text));
+      font-family: var(--font-body);
+      font-size: 0.76rem;
+      text-decoration: none;
+      white-space: normal;
+    }
+    .params .is-removed .badge { text-decoration: none; }
+    .empty { color: var(--muted); font-size: 0.92rem; }
+
+    @media (max-width: 560px) {
+      .parts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+      .parts dd { margin-bottom: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="../../index.html">← Back to portfolio</a>
+    <span class="topbar__title">Lab · Link Inspector</span>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>Link Inspector</h1>
+      <p>Paste a link to see where it really goes before you click it or pass it on. It points out warning signs, follows redirects that are spelled out in the link, and strips the tracking that ad networks and email tools add.</p>
+    </div>
+
+    <div class="stack">
+      <section class="panel" aria-labelledby="input-title">
+        <div class="panel__head">
+          <h2 class="panel__title" id="input-title"><label for="input">Your link</label></h2>
+          <button class="btn" id="clear" type="button">Clear</button>
+        </div>
+        <textarea class="input" id="input" rows="3" maxlength="20000" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="https://…" aria-describedby="input-note"></textarea>
+        <div class="examples">
+          <span>Try</span>
+          <button class="chip" type="button" data-example="tracking">Tracking</button>
+          <button class="chip" type="button" data-example="redirect">Redirect</button>
+          <button class="chip" type="button" data-example="at">@ trick</button>
+          <button class="chip" type="button" data-example="lookalike">Look-alike domain</button>
+          <button class="chip" type="button" data-example="encoded">Encoded link</button>
+          <button class="chip" type="button" data-example="fragment">Text highlight</button>
+        </div>
+        <p class="note" id="input-note" role="status"></p>
+      </section>
+
+      <div class="stack" id="output" hidden>
+        <section class="panel" aria-labelledby="clean-title">
+          <h2 class="panel__title" id="clean-title">Clean link</h2>
+          <div class="result" id="clean"></div>
+          <div class="actions">
+            <button class="btn btn--primary" id="copy" type="button">Copy clean link</button>
+            <a class="btn" id="open" target="_blank" rel="noopener noreferrer">Open in a new tab</a>
+            <label class="check" id="skip-row" hidden><input type="checkbox" id="skip" checked /> Skip the redirect</label>
+            <span class="note" id="copy-note" role="status"></span>
+          </div>
+          <ul class="changes" id="changes"></ul>
+        </section>
+
+        <section class="panel" aria-labelledby="findings-title">
+          <h2 class="panel__title" id="findings-title">What to know</h2>
+          <ul class="findings" id="findings"></ul>
+        </section>
+
+        <section class="panel" aria-labelledby="parts-title">
+          <h2 class="panel__title" id="parts-title">Parts of the link</h2>
+          <dl class="parts" id="parts"></dl>
+          <h3 class="panel__title" id="params-title">Parameters</h3>
+          <div id="params"></div>
+        </section>
+      </div>
+    </div>
+
+    <p class="footnote">A Lab experiment, written in plain JavaScript. Links are read with the browser's own URL parser, the same one that decides where a click goes. Tracking parameters are matched against about 50 common ones from ad networks, analytics and email tools, counting families like <code>utm_</code> once, plus 26 that only track on particular sites such as YouTube, Spotify, X, Amazon, TikTok and LinkedIn; the parameters you keep are left exactly as they were written. Redirects through Google, Facebook, Outlook Safe Links and others are followed only when the destination is written in the link itself, so nothing is ever fetched. International domain names are decoded from Punycode and checked for letters borrowed from other alphabets. Nothing you paste is saved or sent anywhere. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/link-inspector" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+  </main>
+
+  <script>
+  (() => {
+    // ---------- Links ----------
+    // Parameters that only track clicks, with what they're for
+    const TRACKING = new Map(Object.entries({
+      fbclid: 'Facebook click ID', gclid: 'Google Ads click ID', gclsrc: 'Google Ads click source', dclid: 'Google display ads click ID',
+      gbraid: 'Google Ads click ID for apps', wbraid: 'Google Ads click ID for the web', gad_source: 'Google Ads source', msclkid: 'Microsoft Ads click ID',
+      twclid: 'X ads click ID', ttclid: 'TikTok ads click ID', li_fat_id: 'LinkedIn ads click ID', epik: 'Pinterest click ID',
+      rdt_cid: 'Reddit ads click ID', sccid: 'Snapchat ads click ID', yclid: 'Yandex click ID', ymclid: 'Yandex Market click ID',
+      _openstat: 'Openstat ad tracking', mc_cid: 'Mailchimp campaign ID', mc_eid: 'Mailchimp subscriber ID', mkt_tok: 'Marketo email tracking',
+      _hsenc: 'HubSpot email tracking', _hsmi: 'HubSpot email tracking', __hssc: 'HubSpot visit tracking', __hstc: 'HubSpot visitor tracking',
+      __hsfp: 'HubSpot fingerprint', hsctatracking: 'HubSpot call-to-action tracking', igshid: 'Instagram share ID', igsh: 'Instagram share ID',
+      srsltid: 'Google search result tracking', _ga: 'Google Analytics visitor ID', _gl: 'Google Analytics linker', ef_id: 'Adobe ads click ID',
+      s_cid: 'Adobe Analytics campaign ID', rb_clickid: 'Rakuten click ID', wickedid: 'Wicked Reports click ID', xtor: 'AT Internet campaign tracking',
+      oly_anon_id: 'Omeda visitor ID', oly_enc_id: 'Omeda subscriber ID', vero_conv: 'Vero email tracking', vero_id: 'Vero subscriber ID',
+      ncid: 'Campaign ID used by news sites', cmpid: 'Campaign ID used by news sites', sms_ss: 'AddThis share tracking', at_xt: 'AddThis share tracking',
+    }));
+    const TRACKING_PREFIXES = [
+      ['utm_', 'Campaign tracking, used by Google Analytics and most marketing tools'],
+      ['pk_', 'Matomo campaign tracking'],
+      ['mtm_', 'Matomo campaign tracking'],
+      ['hsa_', 'HubSpot ads tracking'],
+    ];
+    // Parameters that only track on particular sites
+    const SITE_TRACKING = [
+      [/(^|\.)(youtube\.com|youtu\.be)$/, { si: 'YouTube share ID', pp: 'YouTube search tracking', feature: 'YouTube share source' }],
+      [/(^|\.)spotify\.com$/, { si: 'Spotify share ID' }],
+      [/(^|\.)(twitter\.com|x\.com)$/, { s: 'X share source', t: 'X share tracking', ref_src: 'X referral source', ref_url: 'X referral page' }],
+      [/(^|\.)tiktok\.com$/, { is_from_webapp: 'TikTok share source', sender_device: 'TikTok share source', _r: 'TikTok share tracking', _t: 'TikTok share tracking' }],
+      [/(^|\.)amazon\.[a-z]{2,3}(\.[a-z]{2})?$/, { ref_: 'Amazon page tracking', pd_rd_w: 'Amazon recommendation tracking', pd_rd_r: 'Amazon recommendation tracking', pd_rd_wg: 'Amazon recommendation tracking', pd_rd_i: 'Amazon recommendation tracking', pf_rd_r: 'Amazon page tracking', pf_rd_p: 'Amazon page tracking' }],
+      [/(^|\.)linkedin\.com$/, { trk: 'LinkedIn tracking', trackingid: 'LinkedIn tracking', lipi: 'LinkedIn page tracking', licu: 'LinkedIn tracking' }],
+      [/(^|\.)reddit\.com$/, { share_id: 'Reddit share ID', rdt: 'Reddit tracking' }],
+      [/(^|\.)medium\.com$/, { source: 'Medium referral tracking' }],
+    ];
+    function trackingReason(key, host) {
+      const k = key.toLowerCase();
+      if (TRACKING.has(k)) return TRACKING.get(k);
+      const prefix = TRACKING_PREFIXES.find(([p]) => k.startsWith(p) && k.length > p.length);
+      if (prefix) return prefix[1];
+      for (const [hosts, keys] of SITE_TRACKING) if (hosts.test(host) && Object.hasOwn(keys, k)) return keys[k];
+      return null;
+    }
+
+    // Redirects that carry their destination in a parameter
+    const REDIRECTS = [
+      ['Google', /^(www\.)?google\.[a-z]{2,3}(\.[a-z]{2})?$/, /^\/url$/, ['q', 'url']],
+      ['Facebook', /^(l|lm)\.facebook\.com$/, /^\/l\.php$/, ['u']],
+      ['Messenger', /^l\.messenger\.com$/, /^\/l\.php$/, ['u']],
+      ['Instagram', /^l\.instagram\.com$/, /^\/$/, ['u']],
+      ['Outlook Safe Links', /(^|\.)safelinks\.protection\.outlook\.com$/, /^\//, ['url']],
+      ['YouTube', /^(www\.|m\.)?youtube\.com$/, /^\/redirect$/, ['q']],
+      ['LinkedIn', /^(www\.)?linkedin\.com$/, /^\/(redir\/redirect|safety\/go)\/?$/, ['url']],
+      ['Slack', /^slack-redir\.net$/, /^\/link$/, ['url']],
+      ['Reddit', /^out\.reddit\.com$/, /^\//, ['url']],
+      ['Steam', /^steamcommunity\.com$/, /^\/linkfilter\/?$/, ['u', 'url']],
+      ['DuckDuckGo', /^(www\.)?duckduckgo\.com$/, /^\/l\/?$/, ['uddg']],
+      ['Tumblr', /^t\.umblr\.com$/, /^\/redirect$/, ['z']],
+    ];
+    const WEB = new Set(['http:', 'https:']);
+    const HIERARCHICAL = new Set(['http:', 'https:', 'ftp:', 'ws:', 'wss:']);
+
+    function decodePart(s) {
+      try { return { text: decodeURIComponent(s.replace(/\+/g, ' ')), ok: true }; } catch { return { text: s, ok: false }; }
+    }
+
+    // The query as it was written, piece by piece, so the pieces kept come out unchanged
+    function splitQuery(search) {
+      const q = search.replace(/^\?/, '');
+      if (!q) return [];
+      return q.split('&').filter((raw) => raw !== '').map((raw) => {
+        const eq = raw.indexOf('=');
+        const key = decodePart(eq < 0 ? raw : raw.slice(0, eq));
+        const value = decodePart(eq < 0 ? '' : raw.slice(eq + 1));
+        return { raw, key: key.text, value: value.text, hasValue: eq >= 0, malformed: !key.ok || !value.ok };
+      });
+    }
+
+    // A user name and password are left out: they're either a trick or shouldn't be shared
+    function buildHref(url, pieces) {
+      const query = pieces.map((p) => p.raw).join('&');
+      return `${url.protocol}//${url.host}${url.pathname}${query ? `?${query}` : ''}${url.hash}`;
+    }
+
+    function unwrapOnce(url) {
+      if (!WEB.has(url.protocol)) return null;
+      const host = url.hostname;
+      for (const [name, hosts, path, keys] of REDIRECTS) {
+        if (!hosts.test(host) || !path.test(url.pathname)) continue;
+        const pieces = splitQuery(url.search);
+        for (const key of keys) {
+          const piece = pieces.find((p) => p.key === key && p.value);
+          if (!piece) continue;
+          try {
+            const target = new URL(piece.value);
+            if (WEB.has(target.protocol)) return { url: target, via: name };
+          } catch { /* not a full link */ }
+        }
+      }
+      return null;
+    }
+    // Follows up to five nested redirects, Outlook wrapping Google wrapping the real page, say
+    function unwrapAll(url) {
+      const hops = [];
+      let current = url;
+      for (let i = 0; i < 5; i += 1) {
+        const next = unwrapOnce(current);
+        if (!next) break;
+        hops.push({ via: next.via, host: current.hostname });
+        current = next.url;
+      }
+      return { url: current, hops };
+    }
+
+    // Punycode (RFC 3492), for international domain names like xn--bcher-kva → bücher
+    function punyDecode(input) {
+      const base = 36, tMin = 1, tMax = 26, skew = 38, damp = 700;
+      const adapt = (delta, points, first) => {
+        let k = 0;
+        delta = first ? Math.floor(delta / damp) : delta >> 1;
+        delta += Math.floor(delta / points);
+        for (; delta > ((base - tMin) * tMax) >> 1; k += base) delta = Math.floor(delta / (base - tMin));
+        return Math.floor(k + ((base - tMin + 1) * delta) / (delta + skew));
+      };
+      const digitOf = (c) => (c >= 48 && c < 58 ? c - 22 : c >= 65 && c < 91 ? c - 65 : c >= 97 && c < 123 ? c - 97 : base);
+      const out = [];
+      const basic = Math.max(0, input.lastIndexOf('-'));
+      for (let j = 0; j < basic; j += 1) {
+        const c = input.charCodeAt(j);
+        if (c >= 0x80) return null;
+        out.push(c);
+      }
+      let n = 128;
+      let bias = 72;
+      let i = 0;
+      for (let pos = basic > 0 ? basic + 1 : 0; pos < input.length;) {
+        const oldi = i;
+        for (let w = 1, k = base; ; k += base) {
+          if (pos >= input.length) return null;
+          const digit = digitOf(input.charCodeAt(pos++));
+          if (digit >= base || digit > Math.floor((0x7fffffff - i) / w)) return null;
+          i += digit * w;
+          const t = k <= bias ? tMin : k >= bias + tMax ? tMax : k - bias;
+          if (digit < t) break;
+          if (w > Math.floor(0x7fffffff / (base - t))) return null;
+          w *= base - t;
+        }
+        const length = out.length + 1;
+        bias = adapt(i - oldi, length, oldi === 0);
+        if (Math.floor(i / length) > 0x10ffff - n) return null;
+        n += Math.floor(i / length);
+        i %= length;
+        if (n >= 0xd800 && n <= 0xdfff) return null;
+        out.splice(i, 0, n);
+        i += 1;
+      }
+      return String.fromCodePoint(...out);
+    }
+    const hostToUnicode = (host) => host.split('.').map((label) => {
+      if (!/^xn--/i.test(label)) return label;
+      const decoded = punyDecode(label.slice(4).toLowerCase());
+      return decoded === null || decoded === '' ? label : decoded;
+    }).join('.');
+
+    // Letters that look the same as Latin ones
+    const LOOKALIKE = /^[аеорсухіјѕһԁӏԛԝүαικνορτυχ\d-]+$/u;
+    function labelScripts(label) {
+      const scripts = new Set();
+      for (const ch of label) {
+        if (/\p{Script=Latin}/u.test(ch)) scripts.add('Latin');
+        else if (/\p{Script=Cyrillic}/u.test(ch)) scripts.add('Cyrillic');
+        else if (/\p{Script=Greek}/u.test(ch)) scripts.add('Greek');
+        else if (/\p{L}/u.test(ch)) scripts.add('other');
+      }
+      return scripts;
+    }
+
+    // Reads what was pasted: a link, a link without https://, or a whole link that was %-encoded
+    const KNOWN_SCHEMES = new Set(['mailto', 'tel', 'sms', 'data', 'javascript', 'vbscript', 'file', 'about', 'blob', 'urn', 'magnet']);
+    function readLink(text) {
+      let s = String(text).trim().replace(/^<(.*)>$/s, '$1').replace(/^"(.*)"$/s, '$1').trim();
+      if (!s) return { empty: true };
+      const notes = [];
+      if (/^[a-z][a-z0-9+.-]*%3a/i.test(s)) {
+        try { s = decodeURIComponent(s); notes.push('decoded'); } catch { /* leave it */ }
+      }
+      const m = /^([a-z][a-z0-9+.-]*):/i.exec(s);
+      const hasScheme = !!m && (s.slice(m[0].length).startsWith('//') || KNOWN_SCHEMES.has(m[1].toLowerCase()));
+      if (!hasScheme) {
+        // Only things that look like a web address get https:// put in front
+        if (/\s/.test(s) || !/^[^/?#]*[.:][^/?#]*([/?#]|$)/.test(s) || /^[./]/.test(s)) return { error: true, text: s };
+        notes.push('assumed');
+      }
+      try {
+        const url = new URL(hasScheme ? s : `https://${s}`);
+        if (HIERARCHICAL.has(url.protocol) && !url.hostname) return { error: true, text: s };
+        return { url, notes, text: s };
+      } catch {
+        return { error: true, text: s };
+      }
+    }
+
+    // The host as it was typed, to compare with what the browser makes of it
+    function typedHost(text) {
+      const m = /^[a-z][a-z0-9+.-]*:\/\/([^/?#\\]*)/i.exec(text) || /^([^/?#\\]*)/.exec(text);
+      let host = m ? m[1] : '';
+      host = host.slice(host.lastIndexOf('@') + 1);
+      return host.startsWith('[') ? host.replace(/^(\[[^\]]*\]).*$/, '$1') : host.replace(/:\d*$/, '');
+    }
+
+    function textFragment(hash) {
+      const at = hash.indexOf(':~:');
+      if (at < 0) return null;
+      const parts = hash.slice(at + 3).split('&').filter((d) => d.startsWith('text=')).map((d) => {
+        const pieces = d.slice(5).split(',').map((p) => decodePart(p).text);
+        const core = pieces.filter((p, i) => !(i === 0 && p.endsWith('-') && pieces.length > 1) && !(i === pieces.length - 1 && p.startsWith('-') && pieces.length > 1));
+        return core.join(' … ');
+      });
+      return parts.length ? parts : null;
+    }
+
+    // Everything the page shows, from what was pasted
+    function inspect(text, { skipRedirect = true } = {}) {
+      const read = readLink(text);
+      if (read.empty || read.error) return read;
+      const { url, notes } = read;
+      const findings = [];
+      const add = (level, kind, title, body) => findings.push({ level, kind, title, body });
+      const web = WEB.has(url.protocol);
+      const hierarchical = HIERARCHICAL.has(url.protocol);
+
+      if (url.protocol === 'javascript:' || url.protocol === 'vbscript:') add('danger', 'script', 'This runs code instead of opening a page', `A ${url.protocol} link runs a script in whatever page it's clicked on. Don't paste it into the address bar.`);
+      else if (url.protocol === 'data:') add('danger', 'data', 'This is a whole file inside a link', 'A data: link carries its own content instead of pointing to a site, which is a way to show a fake page with no real address.');
+      else if (url.protocol === 'file:') add('warn', 'file', 'This points to a file on your own computer', 'A file: link opens something on the device it’s clicked on, not on a website.');
+      else if (!hierarchical) add('info', 'other', `This is a ${url.protocol} link, not a web page`, url.protocol === 'mailto:' ? 'It opens your email app with a new message.' : url.protocol === 'tel:' ? 'It offers to call a phone number.' : 'Your device decides which app opens it.');
+
+      const unwrapped = hierarchical ? unwrapAll(url) : { url, hops: [] };
+      const { url: dest, hops } = skipRedirect ? unwrapped : { url, hops: [] };
+      const hopsAvailable = unwrapped.hops;
+      if (hopsAvailable.length) {
+        const chain = hopsAvailable.map((h) => h.via).join(', then ');
+        add('info', 'redirect', `This goes through ${chain} first`, `The link passes through ${hopsAvailable.length === 1 ? 'a redirect' : `${hopsAvailable.length} redirects`} that only record the click, and then goes to ${unwrapped.url.hostname}. The clean link skips straight there.`);
+      }
+
+      if (hierarchical) {
+        if (url.username || url.password) {
+          if (/\./.test(decodePart(url.username).text)) add('danger', 'at', 'The part before @ isn’t where this goes', `Everything before the @ is a user name, not the site. “${decodePart(url.username).text}” only looks like an address; this link really goes to ${url.hostname}.`);
+          else add('warn', 'credentials', `This link contains a user name${url.password ? ' and password' : ''}`, 'Anyone you share it with can see them. Leave them out unless they’re meant to be public.');
+        }
+        const host = dest.hostname;
+        if (/^\d+(\.\d+){3}$/.test(host) || host.startsWith('[')) add('warn', 'ip', 'This goes to a raw IP address', `Instead of a named site, it goes straight to the server at ${host}. Real companies rarely link like that.`);
+        const unicode = hostToUnicode(host);
+        if (unicode !== host) {
+          const risky = unicode.split('.').some((label) => {
+            const scripts = labelScripts(label);
+            return (scripts.has('Latin') && (scripts.has('Cyrillic') || scripts.has('Greek'))) || ((scripts.has('Cyrillic') || scripts.has('Greek')) && !scripts.has('Latin') && LOOKALIKE.test(label));
+          });
+          if (risky) add('danger', 'lookalike', 'The address uses letters that only look Latin', `“${unicode}” is spelled with Cyrillic or Greek letters that look like Latin ones, a common way to imitate another site’s name. Its real name is ${host}.`);
+          else add('info', 'idn', 'This is an international domain name', `It reads “${unicode}”, and is written ${host} behind the scenes.`);
+        }
+        const typed = typedHost(read.text).toLowerCase();
+        if (typed && typed !== url.hostname && typed !== hostToUnicode(url.hostname) && !/[^\x00-\x7f]/.test(typed)) add('warn', 'odd-host', 'The address is written in an unusual way', `Browsers read “${typed}” as ${url.hostname}.`);
+        if (dest.protocol === 'http:') add('warn', 'http', 'The connection isn’t encrypted', 'It starts with http:, not https:, so anyone on the same network could see or change the page.');
+        if (dest.port) add('info', 'port', `It uses port ${dest.port}`, 'That’s not the usual port for this kind of link, which is normal for test servers and unusual for public sites.');
+      }
+
+      const pieces = hierarchical ? splitQuery(dest.search).map((p) => ({ ...p, reason: trackingReason(p.key, dest.hostname) })) : [];
+      if (pieces.some((p) => p.malformed)) add('warn', 'malformed', 'Some parameters have broken % codes', 'They’re shown as they were written.');
+      const fragment = textFragment(dest.hash);
+      if (fragment) add('info', 'fragment', 'It highlights text on the page', `When it opens, the browser scrolls to and highlights “${fragment.join('”, “')}”.`);
+      if (notes.includes('decoded')) add('info', 'decoded', 'The whole link was encoded', 'It was written with % codes all the way through, as links inside other links are. Here it is decoded.');
+
+      return { url, dest, hops, hopsAvailable, pieces, findings, notes, web, hierarchical };
+    }
+
+    // The clean link: the destination with only the parameters kept
+    function cleanHref(result, keep) {
+      if (!result.hierarchical) return result.url.href;
+      return buildHref(result.dest, result.pieces.filter((p, i) => keep[i]));
+    }
+    const defaultKeep = (pieces) => pieces.map((p) => !p.reason);
+
+    // ---------- Page ----------
+    const $ = (id) => document.getElementById(id);
+    const EXAMPLES = {
+      tracking: 'https://www.example.com/blog/winter-sale?utm_source=newsletter&utm_medium=email&utm_campaign=dec_promo&id=42&fbclid=IwAR2xYz9kQ',
+      redirect: 'https://www.google.com/url?sa=t&rct=j&url=https%3A%2F%2Fnews.example.org%2Fstory%3Fref%3Dhome%26utm_source%3Dgoogle&ved=2ahUKEwi',
+      at: 'https://www.example.com@203.0.113.7/account/verify',
+      lookalike: 'https://xn--xample-2of.com/login',
+      encoded: 'https%3A%2F%2Fexample.com%2Fsearch%3Fq%3Dunicode%26gclid%3Dabc123',
+      fragment: 'https://en.wikipedia.org/wiki/URL#:~:text=web%20address',
+    };
+    let result = null;
+    let keep = [];
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function run() {
+      const text = $('input').value;
+      result = inspect(text, { skipRedirect: $('skip').checked });
+      $('copy-note').textContent = '';
+      const note = $('input-note');
+      delete note.dataset.state;
+      if (result.empty) {
+        note.textContent = '';
+        $('output').hidden = true;
+        return;
+      }
+      if (result.error) {
+        note.textContent = 'That doesn’t look like a link. Paste a whole address, like https://example.com/page.';
+        note.dataset.state = 'error';
+        $('output').hidden = true;
+        return;
+      }
+      note.textContent = result.notes.includes('assumed') ? 'No https:// was given, so it’s added.' : '';
+      keep = defaultKeep(result.pieces);
+      $('output').hidden = false;
+      renderClean();
+      renderFindings();
+      renderParts();
+    }
+
+    function renderClean() {
+      const href = cleanHref(result, keep);
+      const box = $('clean');
+      box.textContent = '';
+      // The host stands out, since that's where the link really goes
+      if (result.hierarchical) {
+        const dest = result.dest;
+        const at = href.indexOf(dest.host, dest.protocol.length + 2);
+        if (at >= 0) {
+          box.append(href.slice(0, at), el('span', 'host', dest.host), href.slice(at + dest.host.length));
+        } else box.textContent = href;
+      } else box.textContent = href;
+
+      const open = $('open');
+      if (WEB.has(new URL(href).protocol)) { open.href = href; open.hidden = false; } else { open.removeAttribute('href'); open.hidden = true; }
+      $('skip-row').hidden = !result.hopsAvailable.length;
+
+      const changes = $('changes');
+      changes.textContent = '';
+      const item = (...parts) => { const li = el('li'); li.append(...parts); changes.append(li); };
+      if (result.hops.length) item(`Skipped ${result.hops.map((h) => `the ${h.via} redirect`).join(' and ')}.`);
+      const removed = result.pieces.filter((p, i) => !keep[i]);
+      if (removed.length) {
+        const names = removed.map((p) => p.key);
+        const shown = [...new Set(names)];
+        const li = el('li');
+        li.append(`Removed ${removed.length} ${removed.length === 1 ? 'parameter' : 'parameters'}: `);
+        shown.forEach((name, i) => { if (i) li.append(', '); li.append(el('code', '', name)); });
+        li.append('.');
+        changes.append(li);
+      }
+      const user = result.hierarchical && (result.url.username || result.url.password);
+      if (user) item(result.findings.some((f) => f.kind === 'at') ? 'Removed the fake address before the @.' : `Removed the user name${result.url.password ? ' and password' : ''}.`);
+      if (result.hierarchical && !result.hops.length && !removed.length && !user) item('There’s nothing to remove from this link.');
+    }
+
+    function renderFindings() {
+      const list = $('findings');
+      list.textContent = '';
+      const order = { danger: 0, warn: 1, info: 2 };
+      const findings = [...result.findings].sort((a, b) => order[a.level] - order[b.level]);
+      if (!findings.some((f) => f.level !== 'info')) findings.unshift({ level: 'ok', kind: 'ok', title: 'No warning signs', body: 'Nothing about this link looks like a trick. That says nothing about the page itself, only the address.' });
+      for (const f of findings) {
+        const li = el('li', 'finding');
+        li.dataset.level = f.level;
+        li.dataset.kind = f.kind;
+        li.append(el('span', 'finding__title', f.title), el('span', 'finding__text', f.body));
+        list.append(li);
+      }
+    }
+
+    function renderParts() {
+      const dl = $('parts');
+      dl.textContent = '';
+      const row = (label, value, sub, big = false) => {
+        dl.append(el('dt', '', label));
+        const dd = el('dd', big ? 'big' : '', value);
+        if (sub) dd.append(el('small', '', sub));
+        dl.append(dd);
+      };
+      const url = result.dest;
+      if (!result.hierarchical) {
+        row('Kind', url.protocol.replace(/:$/, ''));
+        row('Content', decodePart(url.href.slice(url.protocol.length)).text.slice(0, 500));
+        $('params-title').hidden = true;
+        $('params').textContent = '';
+        return;
+      }
+      $('params-title').hidden = false;
+      const unicode = hostToUnicode(url.hostname);
+      row('Goes to', unicode, unicode !== url.hostname ? `Written as ${url.hostname}` : result.hops.length ? `After skipping ${result.hops.length === 1 ? 'the redirect' : 'the redirects'}` : '', true);
+      row('Scheme', url.protocol.replace(/:$/, ''), url.protocol === 'https:' ? 'Encrypted' : url.protocol === 'http:' ? 'Not encrypted' : '');
+      if (result.url.username) row('User name', decodePart(result.url.username).text);
+      if (result.url.password) row('Password', decodePart(result.url.password).text);
+      if (url.port) row('Port', url.port);
+      const path = decodePart(url.pathname).text;
+      row('Path', path, path !== url.pathname ? `Written as ${url.pathname}` : '');
+      if (url.hash) row('Fragment', decodePart(url.hash.slice(1)).text, 'Stays in your browser; it isn’t sent to the site');
+
+      const box = $('params');
+      box.textContent = '';
+      if (!result.pieces.length) {
+        box.append(el('p', 'empty', 'This link has no parameters.'));
+        return;
+      }
+      const wrap = el('div', 'table-wrap');
+      const table = el('table', 'params');
+      table.innerHTML = '<thead><tr><th scope="col">Keep</th><th scope="col">Name</th><th scope="col">Value</th></tr></thead>';
+      const tbody = el('tbody');
+      result.pieces.forEach((p, i) => {
+        const tr = el('tr', keep[i] ? '' : 'is-removed');
+        const cb = el('input');
+        cb.type = 'checkbox';
+        cb.checked = keep[i];
+        cb.dataset.index = String(i);
+        cb.setAttribute('aria-label', `Keep ${p.key || 'unnamed parameter'}`);
+        const c0 = el('td');
+        c0.append(cb);
+        const c1 = el('td', 'cell-mono', p.key || '(no name)');
+        if (p.reason) { c1.append(el('br')); c1.append(el('span', 'badge', p.reason)); }
+        const c2 = el('td', 'cell-mono', p.hasValue ? (p.value || '(empty)') : '(no value)');
+        tr.append(c0, c1, c2);
+        tbody.append(tr);
+      });
+      table.append(tbody);
+      wrap.append(table);
+      box.append(wrap);
+    }
+
+    $('params').addEventListener('change', (e) => {
+      const i = Number(e.target.dataset.index);
+      if (!result || !Number.isInteger(i)) return;
+      keep[i] = e.target.checked;
+      e.target.closest('tr').classList.toggle('is-removed', !keep[i]);
+      renderClean();
+    });
+    let timer = 0;
+    $('input').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 120); });
+    $('skip').addEventListener('change', run);
+    $('clear').addEventListener('click', () => { $('input').value = ''; run(); $('input').focus(); });
+    document.querySelectorAll('[data-example]').forEach((b) => b.addEventListener('click', () => {
+      $('input').value = EXAMPLES[b.dataset.example];
+      $('skip').checked = true;
+      run();
+    }));
+    $('copy').addEventListener('click', async () => {
+      const href = cleanHref(result, keep);
+      try {
+        await navigator.clipboard.writeText(href);
+        $('copy-note').textContent = 'Copied.';
+      } catch {
+        $('copy-note').textContent = 'Copying isn’t allowed here. Select the link above and copy it.';
+      }
+    });
+
+    $('input').value = EXAMPLES.tracking;
+    run();
+  })();
+  </script>
+</body>
+</html>
