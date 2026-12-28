@@ -127,7 +127,7 @@
     </div>
 
     <form class="add" id="add-form" novalidate>
-      <label class="visually-hidden" for="new-habit" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">New habit</label>
+      <label class="sr-only" for="new-habit">New habit</label>
       <input id="new-habit" type="text" maxlength="50" placeholder="Add a habit, e.g. Practice guitar" autocomplete="off" />
       <button class="btn btn--primary" type="submit">Add habit</button>
       <p class="add__error" id="add-error" role="alert" hidden></p>
@@ -191,6 +191,15 @@
     if (!state || !Array.isArray(state.habits)) state = sample();
     const save = () => store.set(state);
 
+    // "Today" moves on at midnight, also when the page was left open or the computer was asleep
+    let lastDay = keyOf(new Date());
+    function refreshDay() {
+      if (keyOf(new Date()) === lastDay) return false;
+      lastDay = keyOf(new Date());
+      render();
+      return true;
+    }
+
     function streaks(days) {
       const done = new Set(days);
       const today = dayStart(new Date());
@@ -251,6 +260,12 @@
           button.setAttribute('aria-label', `${habit.name}: ${i === 0 ? 'today, ' : ''}${fullDate.format(date)}`);
           button.innerHTML = `<span>${i === 0 ? 'Today' : weekday.format(date)}</span><b>${date.getDate()}</b><span class="day__mark"></span>`;
           button.addEventListener('click', () => {
+            // A week drawn yesterday would check off the wrong day, so catch up first
+            if (refreshDay()) {
+              $('announce').textContent = `It's a new day, so the week has moved on. Today is ${fullDate.format(new Date())}.`;
+              document.querySelector(`[data-habit="${habit.id}"] .day:nth-child(${7 - i})`)?.focus();
+              return;
+            }
             const index = habit.days.indexOf(key);
             if (index >= 0) habit.days.splice(index, 1);
             else habit.days.push(key);
@@ -424,6 +439,13 @@
 
     /* ---------- Backup ---------- */
     const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+    // Only days that exist on the calendar, so 2026-02-30 doesn't count toward a streak
+    const isRealDate = (s) => {
+      if (typeof s !== 'string' || !DATE_PATTERN.test(s)) return false;
+      const [y, m, d] = s.split('-').map(Number);
+      const date = new Date(y, m - 1, d);
+      return date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === d;
+    };
     const backupStatus = (message, error = false) => {
       $('backup-status').textContent = message;
       $('backup-status').classList.toggle('is-error', error);
@@ -463,9 +485,11 @@
       if (state.sample) state = { sample: false, habits: [] };
       let added = 0;
       let merged = 0;
+      let skipped = 0;
       habits.forEach((h) => {
         const name = h.name.trim().slice(0, 50);
-        const days = h.days.filter((d) => typeof d === 'string' && DATE_PATTERN.test(d));
+        const days = h.days.filter(isRealDate);
+        skipped += h.days.length - days.length;
         const existing = state.habits.find((x) => x.name.toLowerCase() === name.toLowerCase());
         if (existing) {
           existing.days = [...new Set([...existing.days, ...days])];
@@ -478,14 +502,24 @@
       state.sample = false;
       save();
       render();
-      backupStatus(`Imported ${habits.length} ${habits.length === 1 ? 'habit' : 'habits'}: ${added} new, ${merged} merged with ones you already had.`);
+      const skippedNote = skipped ? ` Skipped ${skipped} ${skipped === 1 ? 'entry that isn’t a real date' : 'entries that aren’t real dates'}.` : '';
+      backupStatus(`Imported ${habits.length} ${habits.length === 1 ? 'habit' : 'habits'}: ${added} new, ${merged} merged with ones you already had.${skippedNote}`);
     });
 
-    // Re-render after midnight so "today" moves on if the page stays open
-    let lastDay = keyOf(new Date());
-    setInterval(() => {
-      if (keyOf(new Date()) !== lastDay) { lastDay = keyOf(new Date()); render(); }
-    }, 60000);
+    setInterval(refreshDay, 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshDay(); });
+    window.addEventListener('focus', refreshDay);
+    window.addEventListener('pageshow', refreshDay);
+
+    // Changes saved in another tab: pick them up so this tab doesn't write over them
+    window.addEventListener('storage', (e) => {
+      if (e.key !== STORAGE_KEY || e.newValue === null) return;
+      let next = null;
+      try { next = JSON.parse(e.newValue); } catch { return; }
+      if (!next || !Array.isArray(next.habits)) return;
+      state = next;
+      render();
+    });
 
     render();
   })();
