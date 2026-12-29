@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Use the light/dark choice saved on the homepage -->
+  <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+  <title>Markdown Table Generator | Logan Loftus</title>
+  <meta name="description" content="Build a Markdown table in a grid, or paste one from a spreadsheet, a CSV file or existing Markdown, and copy it out with its columns lined up." />
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../projects/projects.css" />
+  <style>
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .panel__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+    .panel__title { font-family: var(--font-head); font-size: 1.1rem; }
+    .hint, .note { color: var(--muted); font-size: 0.88rem; }
+    .note:empty { display: none; }
+    .note[data-state="error"] { color: var(--danger); }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+    .check { display: inline-flex; align-items: center; gap: 8px; font-size: 0.92rem; cursor: pointer; }
+    .link-button { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
+
+    .import { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+    .import summary { padding: 10px 14px; font-weight: 500; cursor: pointer; }
+    .import[open] summary { border-bottom: 1px solid var(--border); }
+    .import__body { display: grid; gap: 10px; padding: 12px 14px 14px; }
+    .input {
+      width: 100%;
+      min-height: 7rem;
+      padding: 10px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.88rem;
+      line-height: 1.5;
+      resize: vertical;
+    }
+    .input:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+
+    .grid-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+    .grid { width: 100%; border-collapse: collapse; }
+    .grid td { padding: 0; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+    .grid tr > :last-child { border-right: 0; }
+    .grid tbody tr:last-child td { border-bottom: 0; }
+    .grid .num { width: 1%; padding: 0 10px; color: var(--muted); font-family: var(--font-mono); font-size: 0.75rem; text-align: right; white-space: nowrap; }
+    .grid .align-row td { background: var(--surface-2); }
+    .grid select {
+      width: 100%;
+      min-width: 7.5rem;
+      padding: 6px 8px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    .grid .cell {
+      display: block;
+      width: 100%;
+      min-width: 7.5rem;
+      padding: 9px 10px;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      font-size: 0.92rem;
+    }
+    .grid select:focus, .grid .cell:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .grid .cell:focus { background: var(--surface); }
+    .grid .head-row td { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+    .grid .head-row .cell { font-weight: 600; }
+    .grid td[data-align="center"] .cell { text-align: center; }
+    .grid td[data-align="right"] .cell { text-align: right; }
+
+    .output-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+    .output { padding: 12px 14px; font-family: var(--font-mono); font-size: 0.86rem; line-height: 1.6; white-space: pre; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="../../index.html">← Back to portfolio</a>
+    <span class="topbar__title">Lab · Markdown Table</span>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>Markdown Table Generator</h1>
+      <p>Build a table in the grid, or start from one you already have in a spreadsheet, a CSV file or Markdown, and copy it out as a Markdown table that GitHub and most editors understand, with its columns lined up so it reads well as plain text too.</p>
+    </div>
+
+    <div class="stack">
+      <section class="panel" aria-labelledby="table-title">
+        <div class="panel__head">
+          <h2 class="panel__title" id="table-title">Table</h2>
+          <span class="hint" id="size"></span>
+        </div>
+
+        <details class="import" id="import-box">
+          <summary>Start from a table you already have</summary>
+          <div class="import__body">
+            <label class="hint" for="import-text">Paste a Markdown table, CSV, or cells copied from a spreadsheet. The first row becomes the header.</label>
+            <textarea class="input" id="import-text" rows="5" spellcheck="false" autocomplete="off" placeholder="Name,Role&#10;Ada,Engineer"></textarea>
+            <div class="actions">
+              <button class="btn" id="import" type="button">Use this table</button>
+              <button class="btn" id="open-file" type="button">Open a file</button>
+              <input id="file" type="file" accept=".csv,.tsv,.txt,.md,.markdown,text/csv,text/tab-separated-values,text/plain,text/markdown" hidden />
+              <span class="note" id="import-note" role="status"></span>
+            </div>
+          </div>
+        </details>
+
+        <div class="toolbar">
+          <button class="btn" id="add-row" type="button">Add row below</button>
+          <button class="btn" id="add-col" type="button">Add column right</button>
+          <button class="btn" id="del-row" type="button">Delete row</button>
+          <button class="btn" id="del-col" type="button">Delete column</button>
+          <span class="toolbar__spacer"></span>
+          <button class="btn" id="clear" type="button">Clear</button>
+        </div>
+        <div class="grid-wrap"><table class="grid" id="grid"></table></div>
+        <p class="hint">The first row is the header. Rows and columns are added next to the cell you’re in. Enter moves down a row and adds one at the end, and cells copied from a spreadsheet fill the grid from the cell you paste them into.</p>
+        <p class="note"><span id="status" role="status"></span> <button class="link-button" id="undo" type="button" hidden>Undo</button></p>
+      </section>
+
+      <section class="panel" aria-labelledby="output-title">
+        <div class="panel__head">
+          <h2 class="panel__title" id="output-title">Markdown</h2>
+          <label class="check"><input type="checkbox" id="pad" checked /> Line up columns</label>
+        </div>
+        <div class="output-wrap" role="region" aria-label="Markdown output" tabindex="0"><pre class="output" id="output"></pre></div>
+        <div class="actions">
+          <button class="btn btn--primary" id="copy" type="button">Copy Markdown</button>
+          <span class="note" id="copy-note" role="status"></span>
+        </div>
+      </section>
+    </div>
+
+    <p class="footnote">A Lab experiment, written in plain JavaScript. Tables follow GitHub Flavored Markdown, the table format GitHub, GitLab and most Markdown editors use, and the page was tested against GitHub’s own Markdown parser on thousands of tables, both the ones it writes and hand-written ones it reads. Cells can hold Markdown such as <code>**bold**</code> or <code>`code`</code>; a <code>|</code> inside a cell is escaped so it doesn’t start a new column, and line breaks in imported cells become <code>&lt;br&gt;</code>. Columns are padded by how wide text looks in a monospaced font, so Chinese, Japanese and Korean characters and emoji, which take two columns, still line up. Your table is saved in this browser only. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/markdown-table" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+  </main>
+
+  <script>
+  (() => {
+    // ---------- Tables ----------
+    const MAX_ROWS = 300;
+    const MAX_COLS = 30;
+    const ALIGNS = ['', 'left', 'center', 'right'];
+
+    // Characters that take two columns in a monospaced font (East Asian Wide and Fullwidth, Unicode 15.1)
+    const WIDE = '1100-115f,231a-231b,2329-232a,23e9-23ec,23f0,23f3,25fd-25fe,2614-2615,2648-2653,267f,2693,26a1,26aa-26ab,26bd-26be,26c4-26c5,26ce,26d4,26ea,26f2-26f3,26f5,26fa,26fd,2705,270a-270b,2728,274c,274e,2753-2755,2757,2795-2797,27b0,27bf,2b1b-2b1c,2b50,2b55,2e80-2e99,2e9b-2ef3,2f00-2fd5,2ff0-303e,3041-3096,3099-30ff,3105-312f,3131-318e,3190-31e3,31ef-321e,3220-3247,3250-4dbf,4e00-a48c,a490-a4c6,a960-a97c,ac00-d7a3,f900-faff,fe10-fe19,fe30-fe52,fe54-fe66,fe68-fe6b,ff01-ff60,ffe0-ffe6,16fe0-16fe4,16ff0-16ff1,17000-187f7,18800-18cd5,18d00-18d08,1aff0-1aff3,1aff5-1affb,1affd-1affe,1b000-1b122,1b132,1b150-1b152,1b155,1b164-1b167,1b170-1b2fb,1f004,1f0cf,1f18e,1f191-1f19a,1f200-1f202,1f210-1f23b,1f240-1f248,1f250-1f251,1f260-1f265,1f300-1f320,1f32d-1f335,1f337-1f37c,1f37e-1f393,1f3a0-1f3ca,1f3cf-1f3d3,1f3e0-1f3f0,1f3f4,1f3f8-1f43e,1f440,1f442-1f4fc,1f4ff-1f53d,1f54b-1f54e,1f550-1f567,1f57a,1f595-1f596,1f5a4,1f5fb-1f64f,1f680-1f6c5,1f6cc,1f6d0-1f6d2,1f6d5-1f6d7,1f6dc-1f6df,1f6eb-1f6ec,1f6f4-1f6fc,1f7e0-1f7eb,1f7f0,1f90c-1f93a,1f93c-1f945,1f947-1f9ff,1fa70-1fa7c,1fa80-1fa88,1fa90-1fabd,1fabf-1fac5,1face-1fadb,1fae0-1fae8,1faf0-1faf8,20000-2fffd,30000-3fffd'.split(',').map((r) => {
+      const [a, b = a] = r.split('-');
+      return [parseInt(a, 16), parseInt(b, 16)];
+    });
+    function isWide(cp) {
+      let lo = 0;
+      let hi = WIDE.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (cp < WIDE[mid][0]) hi = mid - 1;
+        else if (cp > WIDE[mid][1]) lo = mid + 1;
+        else return true;
+      }
+      return false;
+    }
+    const ZERO_WIDTH = /^[\p{Mn}\p{Me}\p{Cf}]$/u;
+    const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('en', { granularity: 'grapheme' }) : null;
+    const graphemes = (s) => (segmenter ? Array.from(segmenter.segment(s), (x) => x.segment) : Array.from(s));
+    // Columns a string takes in a monospaced font, one character as people see it at a time
+    function displayWidth(text) {
+      let width = 0;
+      for (const g of graphemes(text)) {
+        let w = 0;
+        for (const ch of g) {
+          const cp = ch.codePointAt(0);
+          // Wide characters, emoji shown as pictures, and flags take two columns
+          if (isWide(cp) || cp === 0xfe0f || (cp >= 0x1f1e6 && cp <= 0x1f1ff)) { w = 2; break; }
+          if (!ZERO_WIDTH.test(ch) && cp >= 0x20) w = 1;
+        }
+        width += w;
+      }
+      return width;
+    }
+
+    // A cell's text as it goes into the table: one line, with its pipes escaped
+    function escapeCell(text) {
+      const s = String(text).replace(/\r\n|\r|\n/g, '<br>').replace(/\t/g, ' ').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').trim();
+      // A pipe ends the cell unless an odd number of backslashes comes before it
+      return s.replace(/(\\*)\|/g, (m, slashes) => (slashes.length % 2 ? m : `${slashes}\\|`));
+    }
+
+    function toMarkdown(rows, align, { pad = true } = {}) {
+      const cols = Math.max(1, align.length, ...rows.map((r) => r.length));
+      const cells = (rows.length ? rows : [[]]).map((r) => Array.from({ length: cols }, (_, c) => escapeCell(r[c] ?? '')));
+      const widths = Array.from({ length: cols }, (_, c) => (pad ? Math.max(3, ...cells.map((r) => displayWidth(r[c]))) : 3));
+      const fit = (text, c) => {
+        if (!pad) return text;
+        const gap = widths[c] - displayWidth(text);
+        if (align[c] === 'right') return ' '.repeat(gap) + text;
+        if (align[c] === 'center') return ' '.repeat(Math.floor(gap / 2)) + text + ' '.repeat(Math.ceil(gap / 2));
+        return text + ' '.repeat(gap);
+      };
+      const rule = (c) => {
+        const w = widths[c];
+        if (align[c] === 'left') return `:${'-'.repeat(w - 1)}`;
+        if (align[c] === 'right') return `${'-'.repeat(w - 1)}:`;
+        if (align[c] === 'center') return `:${'-'.repeat(w - 2)}:`;
+        return '-'.repeat(w);
+      };
+      const line = (parts) => `| ${parts.join(' | ')} |`;
+      return [
+        line(cells[0].map(fit)),
+        line(widths.map((w, c) => rule(c))),
+        ...cells.slice(1).map((r) => line(r.map(fit))),
+      ].join('\n');
+    }
+
+    // One row of a Markdown table, split the way GitHub does it
+    function splitRow(line) {
+      const s = line.trim();
+      const cells = [];
+      let cell = '';
+      let endsWithPipe = false;
+      for (let i = 0; i < s.length; i += 1) {
+        // A backslash right before a pipe keeps it in the cell, however many backslashes there are
+        if (s[i] === '|' && s[i - 1] !== '\\') {
+          cells.push(cell);
+          cell = '';
+          endsWithPipe = i === s.length - 1;
+        } else {
+          cell += s[i];
+        }
+      }
+      if (!endsWithPipe) cells.push(cell);
+      if (s.startsWith('|')) cells.shift();
+      return cells.map((c) => c.trim().replace(/\\\|/g, '|'));
+    }
+
+    // Lines that start another kind of block, such as a list, a quote or code, which ends a table on GitHub
+    const indentOf = (line) => {
+      let n = 0;
+      for (const ch of line) {
+        if (ch === ' ') n += 1;
+        else if (ch === '\t') n += 4 - (n % 4);
+        else break;
+      }
+      return n;
+    };
+    const HTML_BLOCK = /^<(?:(?:script|pre|style|textarea)(?:\s|>|$)|!--|\?|![A-Za-z]|!\[CDATA\[|\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s|\/?>|$))/i;
+    function startsBlock(line) {
+      if (indentOf(line) >= 4) return true;
+      const s = line.trimStart();
+      return /^(?:>|#{1,6}(?:[ \t]|$)|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|`{3,}|~{3,})/.test(s)
+        || /^([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(s)
+        || HTML_BLOCK.test(s);
+    }
+
+    function parseMarkdownTable(text) {
+      const lines = text.split(/\r\n|\r|\n/);
+      let paragraph = false;
+      for (let i = 0; i + 1 < lines.length; i += 1) {
+        // An indented line right after a paragraph carries the paragraph on, so it can still be a header
+        const header = !!lines[i].trim() && !startsBlock(paragraph ? lines[i].trimStart() : lines[i]);
+        paragraph = header;
+        if (!header || indentOf(lines[i + 1]) >= 4 || !lines[i + 1].includes('|')) continue;
+        const head = splitRow(lines[i]);
+        const rule = splitRow(lines[i + 1]);
+        if (!rule.length || head.length !== rule.length || !rule.every((c) => /^:?-+:?$/.test(c))) continue;
+        const align = rule.map((c) => (c.length > 1 && c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') && c.length > 1 ? 'right' : c.startsWith(':') ? 'left' : ''));
+        const rows = [head];
+        // Rows run to a blank line or another block; short rows get empty cells and long ones are cut, as on GitHub
+        for (let j = i + 2; j < lines.length && lines[j].trim() && !startsBlock(lines[j]); j += 1) {
+          const row = splitRow(lines[j]);
+          rows.push(Array.from({ length: head.length }, (_, c) => row[c] ?? ''));
+        }
+        return { rows, align };
+      }
+      return null;
+    }
+
+    // CSV and tab-separated text, with quoted cells that may hold commas, quotes and line breaks
+    function parseDelimited(text, delimiter) {
+      const rows = [];
+      let row = [];
+      let cell = '';
+      let quoted = false;
+      let started = false;
+      for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i];
+        if (quoted) {
+          if (ch !== '"') cell += ch;
+          else if (text[i + 1] === '"') { cell += '"'; i += 1; } else quoted = false;
+        } else if (ch === '"' && !started) {
+          quoted = true;
+          started = true;
+        } else if (ch === delimiter) {
+          row.push(cell);
+          cell = '';
+          started = false;
+        } else if (ch === '\n' || ch === '\r') {
+          row.push(cell);
+          rows.push(row);
+          row = [];
+          cell = '';
+          started = false;
+          if (ch === '\r' && text[i + 1] === '\n') i += 1;
+        } else {
+          cell += ch;
+          started = true;
+        }
+      }
+      if (started || cell || row.length) { row.push(cell); rows.push(row); }
+      return rows;
+    }
+
+    // Cells are single lines in the grid, so line breaks become <br>, which tables show as a line break
+    const oneLine = (text) => text.replace(/\r\n|\r|\n/g, '<br>');
+
+    // Pads rows to the same length and keeps the table within the limits
+    function normalize(rows, align = []) {
+      let kept = rows.slice();
+      while (kept.length > 1 && kept[kept.length - 1].every((c) => !c.trim())) kept.pop();
+      const tooMany = { rows: kept.length > MAX_ROWS, cols: false };
+      kept = kept.slice(0, MAX_ROWS);
+      let cols = Math.max(1, align.length, ...kept.map((r) => r.length));
+      if (cols > MAX_COLS) { tooMany.cols = true; cols = MAX_COLS; }
+      if (!kept.length) kept.push([]);
+      return {
+        rows: kept.map((r) => Array.from({ length: cols }, (_, c) => (typeof r[c] === 'string' ? oneLine(r[c]) : ''))),
+        align: Array.from({ length: cols }, (_, c) => (ALIGNS.includes(align[c]) ? align[c] : '')),
+        cut: tooMany,
+      };
+    }
+
+    // Works out what was pasted and reads it
+    function readTable(input) {
+      const text = String(input).replace(/^\uFEFF/, '');
+      if (!text.trim()) return null;
+      const md = parseMarkdownTable(text);
+      if (md) return { ...normalize(md.rows, md.align), format: 'markdown' };
+      let delimiter = ',';
+      let format = 'csv';
+      if (text.includes('\t')) { delimiter = '\t'; format = 'tsv'; } else {
+        const first = (d) => (parseDelimited(text, d)[0] || []).length;
+        if (first(';') > first(',')) { delimiter = ';'; format = 'csv-semicolon'; }
+      }
+      return { ...normalize(parseDelimited(text, delimiter)), format };
+    }
+
+    // Puts a block of cells into the table starting at one cell, growing the table as needed
+    function spread(table, at, block) {
+      const rows = table.rows.map((r) => r.slice());
+      const align = table.align.slice();
+      const height = Math.min(block.length, MAX_ROWS - at.r);
+      const width = Math.min(Math.max(0, ...block.map((r) => r.length)), MAX_COLS - at.c);
+      const cols = Math.max(align.length, at.c + width);
+      while (align.length < cols) align.push('');
+      while (rows.length < at.r + height) rows.push([]);
+      rows.forEach((r) => { while (r.length < cols) r.push(''); });
+      for (let r = 0; r < height; r += 1) {
+        for (let c = 0; c < width; c += 1) rows[at.r + r][at.c + c] = oneLine(block[r][c] ?? '');
+      }
+      const cut = block.length > height || block.some((r) => r.length > width);
+      return { table: { rows, align }, height, width, cut };
+    }
+
+    // ---------- Page ----------
+    const $ = (id) => document.getElementById(id);
+    const STORE_KEY = 'markdown-table';
+    const EXAMPLE = {
+      rows: [
+        ['Plan', 'Price', 'Storage', 'Support'],
+        ['Free', '$0', '5 GB', 'Community'],
+        ['Pro', '$12', '200 GB', 'Email'],
+        ['Team', '$30', '1 TB', 'Priority'],
+      ],
+      align: ['left', 'right', 'right', 'center'],
+    };
+    const FORMATS = { markdown: 'a Markdown table', tsv: 'cells from a spreadsheet', csv: 'CSV', 'csv-semicolon': 'CSV with semicolons' };
+    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    const clone = (t) => ({ rows: t.rows.map((r) => r.slice()), align: t.align.slice() });
+
+    function load() {
+      try {
+        const data = JSON.parse(localStorage.getItem(STORE_KEY));
+        if (!data || !Array.isArray(data.rows) || !data.rows.length || !data.rows.every(Array.isArray)) return null;
+        if (typeof data.pad === 'boolean') $('pad').checked = data.pad;
+        return normalize(data.rows.map((r) => r.map((c) => (typeof c === 'string' ? c : String(c ?? '')))), Array.isArray(data.align) ? data.align : []);
+      } catch { return null; }
+    }
+    let table = load() || clone(EXAMPLE);
+    let active = { r: 1, c: 0 };
+    let undoState = null;
+    let saveTimer = 0;
+    const save = () => {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        try { localStorage.setItem(STORE_KEY, JSON.stringify({ rows: table.rows, align: table.align, pad: $('pad').checked })); } catch { /* storage unavailable */ }
+      }, 200);
+    };
+    window.addEventListener('pagehide', () => { if (saveTimer) { clearTimeout(saveTimer); try { localStorage.setItem(STORE_KEY, JSON.stringify({ rows: table.rows, align: table.align, pad: $('pad').checked })); } catch { /* storage unavailable */ } } });
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function setStatus(message, { undo = false } = {}) {
+      $('status').textContent = message;
+      $('undo').hidden = !undo;
+    }
+    function remember() { undoState = clone(table); }
+
+    function renderGrid() {
+      const grid = $('grid');
+      grid.textContent = '';
+      const cols = table.align.length;
+      const head = el('thead');
+      const alignRow = el('tr', 'align-row');
+      const corner = el('td', 'num');
+      corner.setAttribute('aria-hidden', 'true');
+      alignRow.append(corner);
+      table.align.forEach((a, c) => {
+        const td = el('td');
+        const select = el('select');
+        select.dataset.c = String(c);
+        select.setAttribute('aria-label', `Column ${c + 1} alignment`);
+        [['', 'Default'], ['left', 'Left'], ['center', 'Center'], ['right', 'Right']].forEach(([value, label]) => {
+          const option = el('option', '', label);
+          option.value = value;
+          select.append(option);
+        });
+        select.value = a;
+        td.append(select);
+        alignRow.append(td);
+      });
+      head.append(alignRow);
+      const body = el('tbody');
+      table.rows.forEach((row, r) => {
+        const tr = el('tr', r === 0 ? 'head-row' : '');
+        const num = el('td', 'num', r === 0 ? 'Header' : String(r));
+        num.setAttribute('aria-hidden', 'true');
+        tr.append(num);
+        for (let c = 0; c < cols; c += 1) {
+          const td = el('td');
+          td.dataset.align = table.align[c];
+          const input = el('input', 'cell');
+          input.type = 'text';
+          input.value = row[c];
+          input.dataset.r = String(r);
+          input.dataset.c = String(c);
+          input.autocomplete = 'off';
+          input.spellcheck = false;
+          input.setAttribute('aria-label', r === 0 ? `Header, column ${c + 1}` : `Row ${r}, column ${c + 1}`);
+          td.append(input);
+          tr.append(td);
+        }
+        body.append(tr);
+      });
+      grid.append(head, body);
+      updateControls();
+    }
+
+    function updateControls() {
+      const rows = table.rows.length;
+      const cols = table.align.length;
+      $('size').textContent = `Header and ${plural(rows - 1, 'row')} · ${plural(cols, 'column')}`;
+      $('add-row').disabled = rows >= MAX_ROWS;
+      $('add-col').disabled = cols >= MAX_COLS;
+      $('del-row').disabled = active.r === 0 || rows <= 1;
+      $('del-col').disabled = cols <= 1;
+    }
+
+    function renderOutput() {
+      $('output').textContent = toMarkdown(table.rows, table.align, { pad: $('pad').checked });
+      $('copy-note').textContent = '';
+    }
+
+    const cellAt = (r, c) => $('grid').querySelector(`.cell[data-r="${r}"][data-c="${c}"]`);
+    function focusCell(r, c) {
+      active = { r: Math.max(0, Math.min(r, table.rows.length - 1)), c: Math.max(0, Math.min(c, table.align.length - 1)) };
+      cellAt(active.r, active.c)?.focus();
+      updateControls();
+    }
+    function changed({ grid = true } = {}) {
+      if (grid) renderGrid();
+      renderOutput();
+      save();
+    }
+
+    $('grid').addEventListener('focusin', (e) => {
+      const t = e.target;
+      if (t.classList.contains('cell')) active = { r: Number(t.dataset.r), c: Number(t.dataset.c) };
+      else if (t.tagName === 'SELECT') active = { r: active.r, c: Number(t.dataset.c) };
+      updateControls();
+    });
+    $('grid').addEventListener('input', (e) => {
+      const t = e.target;
+      if (!t.classList.contains('cell')) return;
+      table.rows[Number(t.dataset.r)][Number(t.dataset.c)] = t.value;
+      setStatus('');
+      changed({ grid: false });
+    });
+    $('grid').addEventListener('change', (e) => {
+      const t = e.target;
+      if (t.tagName !== 'SELECT') return;
+      const c = Number(t.dataset.c);
+      table.align[c] = t.value;
+      $('grid').querySelectorAll(`.cell[data-c="${c}"]`).forEach((input) => { input.parentElement.dataset.align = t.value; });
+      changed({ grid: false });
+    });
+    $('grid').addEventListener('keydown', (e) => {
+      const t = e.target;
+      if (!t.classList.contains('cell') || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+      const r = Number(t.dataset.r);
+      const c = Number(t.dataset.c);
+      const down = (e.key === 'Enter' && !e.shiftKey) || e.key === 'ArrowDown';
+      const up = (e.key === 'Enter' && e.shiftKey) || e.key === 'ArrowUp';
+      if (!down && !up) return;
+      e.preventDefault();
+      if (down && r === table.rows.length - 1) {
+        if (e.key !== 'Enter' || table.rows.length >= MAX_ROWS) return;
+        table.rows.push(Array(table.align.length).fill(''));
+        changed();
+        setStatus(`Added row ${table.rows.length - 1}.`);
+      }
+      focusCell(down ? r + 1 : r - 1, c);
+    });
+    // Cells copied from a spreadsheet arrive as tab-separated lines: spread them over the grid
+    $('grid').addEventListener('paste', (e) => {
+      const t = e.target;
+      if (!t.classList.contains('cell') || !e.clipboardData) return;
+      const text = e.clipboardData.getData('text/plain').replace(/(\r\n|\r|\n)$/, '');
+      if (!/[\t\r\n]/.test(text)) return;
+      e.preventDefault();
+      const block = text.includes('\t') ? parseDelimited(text, '\t') : text.split(/\r\n|\r|\n/).map((line) => [line]);
+      const at = { r: Number(t.dataset.r), c: Number(t.dataset.c) };
+      remember();
+      const result = spread(table, at, block);
+      table = result.table;
+      changed();
+      focusCell(at.r, at.c);
+      setStatus(`Pasted ${plural(result.height, 'row')} and ${plural(result.width, 'column')}${result.cut ? `, which is all that fits in ${MAX_ROWS} rows and ${MAX_COLS} columns` : ''}.`, { undo: true });
+    });
+
+    $('add-row').addEventListener('click', () => {
+      const at = Math.max(1, active.r + 1);
+      table.rows.splice(at, 0, Array(table.align.length).fill(''));
+      changed();
+      focusCell(at, active.c);
+      setStatus(`Added row ${at}.`);
+    });
+    $('add-col').addEventListener('click', () => {
+      const at = active.c + 1;
+      table.rows.forEach((r) => r.splice(at, 0, ''));
+      table.align.splice(at, 0, '');
+      changed();
+      focusCell(active.r, at);
+      setStatus(`Added column ${at + 1}.`);
+    });
+    $('del-row').addEventListener('click', () => {
+      if (active.r === 0 || table.rows.length <= 1) return;
+      remember();
+      const at = active.r;
+      table.rows.splice(at, 1);
+      changed();
+      focusCell(Math.min(at, table.rows.length - 1), active.c);
+      setStatus(`Deleted row ${at}.`, { undo: true });
+    });
+    $('del-col').addEventListener('click', () => {
+      if (table.align.length <= 1) return;
+      remember();
+      const at = active.c;
+      table.rows.forEach((r) => r.splice(at, 1));
+      table.align.splice(at, 1);
+      changed();
+      focusCell(active.r, Math.min(at, table.align.length - 1));
+      setStatus(`Deleted column ${at + 1}.`, { undo: true });
+    });
+    $('clear').addEventListener('click', () => {
+      remember();
+      table = { rows: [['', '', ''], ['', '', ''], ['', '', '']], align: ['', '', ''] };
+      changed();
+      focusCell(0, 0);
+      setStatus('Cleared the table.', { undo: true });
+    });
+    $('undo').addEventListener('click', () => {
+      if (!undoState) return;
+      table = undoState;
+      undoState = null;
+      changed();
+      focusCell(active.r, active.c);
+      setStatus('Undone.');
+    });
+
+    function importText(text, source = '') {
+      const note = $('import-note');
+      delete note.dataset.state;
+      const result = readTable(text);
+      if (!result) {
+        note.textContent = 'Paste a table first.';
+        note.dataset.state = 'error';
+        return;
+      }
+      remember();
+      table = { rows: result.rows, align: result.align };
+      changed();
+      const limits = result.cut.rows || result.cut.cols ? ` Only the first ${result.cut.rows ? `${MAX_ROWS} rows` : ''}${result.cut.rows && result.cut.cols ? ' and ' : ''}${result.cut.cols ? `${MAX_COLS} columns` : ''} fit.` : '';
+      note.textContent = `${source}Read as ${FORMATS[result.format]}: a header and ${plural(table.rows.length - 1, 'row')}, ${plural(table.align.length, 'column')}.${limits}`;
+      setStatus('Replaced the table.', { undo: true });
+    }
+    $('import').addEventListener('click', () => importText($('import-text').value));
+    $('open-file').addEventListener('click', () => $('file').click());
+    $('file').addEventListener('change', async () => {
+      const file = $('file').files[0];
+      $('file').value = '';
+      if (!file) return;
+      if (file.size > 2_000_000) {
+        $('import-note').textContent = 'That file is over 2 MB, which is more than a table here can hold.';
+        $('import-note').dataset.state = 'error';
+        return;
+      }
+      const text = await file.text();
+      $('import-text').value = text;
+      importText(text, `${file.name}. `);
+    });
+
+    $('pad').addEventListener('change', () => { renderOutput(); save(); });
+    $('copy').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText($('output').textContent);
+        $('copy-note').textContent = 'Copied.';
+      } catch {
+        $('copy-note').textContent = 'Copying isn’t allowed here. Select the Markdown above and copy it.';
+      }
+    });
+
+    renderGrid();
+    renderOutput();
+  })();
+  </script>
+</body>
+</html>
