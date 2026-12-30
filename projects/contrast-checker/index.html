@@ -73,6 +73,10 @@
     .eyedropper:hover { border-color: var(--border-strong); color: var(--text); }
     .eyedropper svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     .dropper-hint { color: var(--muted); font-size: 0.88rem; }
+    .color-note { color: var(--muted); font-size: 0.88rem; }
+    .color-note:empty { display: none; }
+    .color-note[data-state="error"] { color: var(--danger); }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .colors { display: grid; gap: 12px; }
     .color-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
     .share-status { min-height: 1.4em; color: var(--muted); font-size: 0.9rem; }
@@ -132,9 +136,10 @@
     .fix__text code { font-family: var(--font-mono); }
     .fix__text p:last-child { color: var(--muted); font-size: 0.9rem; }
 
+    /* Two rows of five, so every hex code fits its swatch */
     .scale {
       display: grid;
-      grid-template-columns: repeat(10, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 6px;
       list-style: none;
     }
@@ -159,7 +164,6 @@
 
     @media (max-width: 860px) {
       .layout { grid-template-columns: 1fr; }
-      .scale { grid-template-columns: repeat(5, minmax(0, 1fr)); }
     }
   </style>
 </head>
@@ -172,7 +176,7 @@
   <main class="page">
     <div class="page-head">
       <h1>Contrast Checker</h1>
-      <p>Check whether a text color is readable on its background under the WCAG 2.2 accessibility guidelines. If it fails, you get the closest color that passes. The page address updates as you go, so you can share a result.</p>
+      <p>Check whether a text color is readable on its background under the WCAG 2.2 accessibility guidelines. Type a hex code or any CSS color, including see-through text like <code>rgb(0 0 0 / 60%)</code>. If it fails, you get the closest color that passes. The page address updates as you go, so you can share a result.</p>
     </div>
 
     <div class="layout">
@@ -184,7 +188,7 @@
               <span>Text color</span>
               <span class="color-input">
                 <input type="color" id="fg-picker" aria-label="Pick text color" />
-                <input type="text" id="fg-hex" spellcheck="false" autocomplete="off" maxlength="7" aria-label="Text color hex code" />
+                <input type="text" id="fg-hex" spellcheck="false" autocomplete="off" maxlength="80" aria-label="Text color, as a hex code or any CSS color" aria-describedby="color-note" />
                 <button class="eyedropper" type="button" data-pick="fg" aria-label="Pick the text color from your screen" title="Pick from screen" hidden>
                   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 8l-8.5 8.5V20.5h4L16 12M10 6l8 8M14.5 4.5l1.6-1.6a2.3 2.3 0 0 1 3.2 3.2l-1.6 1.6 .7.7a1.5 1.5 0 0 1-2.1 2.1l-4.4-4.4a1.5 1.5 0 0 1 2.1-2.1z" /></svg>
                 </button>
@@ -194,12 +198,13 @@
               <span>Background color</span>
               <span class="color-input">
                 <input type="color" id="bg-picker" aria-label="Pick background color" />
-                <input type="text" id="bg-hex" spellcheck="false" autocomplete="off" maxlength="7" aria-label="Background color hex code" />
+                <input type="text" id="bg-hex" spellcheck="false" autocomplete="off" maxlength="80" aria-label="Background color, as a hex code or any CSS color" aria-describedby="color-note" />
                 <button class="eyedropper" type="button" data-pick="bg" aria-label="Pick the background color from your screen" title="Pick from screen" hidden>
                   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 8l-8.5 8.5V20.5h4L16 12M10 6l8 8M14.5 4.5l1.6-1.6a2.3 2.3 0 0 1 3.2 3.2l-1.6 1.6 .7.7a1.5 1.5 0 0 1-2.1 2.1l-4.4-4.4a1.5 1.5 0 0 1 2.1-2.1z" /></svg>
                 </button>
               </span>
             </label>
+            <p class="color-note" id="color-note"></p>
             <p class="dropper-hint" id="dropper-hint" hidden>Use the dropper buttons to pick a color from anywhere on your screen, including other windows.</p>
             <div class="color-actions">
               <button class="btn" id="swap" type="button">⇅ Swap colors</button>
@@ -209,13 +214,14 @@
           </div>
         </section>
 
-        <section class="panel" aria-labelledby="result-title" aria-live="polite">
+        <section class="panel" aria-labelledby="result-title">
           <h2 class="panel__title" id="result-title">Contrast ratio</h2>
           <div class="ratio">
             <span class="ratio__value" id="ratio">1.00:1</span>
             <span class="ratio__verdict" id="verdict"></span>
           </div>
           <ul class="checks" id="checks"></ul>
+          <p class="sr-only" id="announce" role="status"></p>
         </section>
       </div>
 
@@ -227,7 +233,7 @@
           <button class="preview__button" type="button" tabindex="-1">Button label</button>
         </div>
 
-        <section class="panel fix" id="fix" hidden aria-live="polite">
+        <section class="panel fix" id="fix" hidden>
           <span class="fix__swatch" id="fix-swatch"></span>
           <div class="fix__text">
             <p><strong>Suggested text color: <code id="fix-hex"></code></strong></p>
@@ -244,7 +250,7 @@
       </div>
     </div>
 
-    <p class="footnote">Uses the WCAG relative luminance formula, with HSL adjustments for the suggested fix. Written in plain JavaScript. <a href="https://github.com/Fr0gan/portfolio/tree/main/projects/contrast-checker" target="_blank" rel="noopener">View source</a></p>
+    <p class="footnote">Uses the WCAG relative luminance formula, with HSL adjustments for the suggested fix. Colors in other formats are converted by your browser, and see-through text is measured as the solid color it makes on the background, which is how WCAG treats it. Written in plain JavaScript. <a href="https://github.com/Fr0gan/portfolio/tree/main/projects/contrast-checker" target="_blank" rel="noopener">View source</a></p>
   </main>
 
   <script>
@@ -266,6 +272,36 @@
     }
     const hexToRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
     const rgbToHex = (rgb) => `#${rgb.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('')}`;
+
+    // Any color CSS understands, as a hex code and an opacity from 0 to 1
+    const KEYWORDS = /^(inherit|initial|unset|revert|revert-layer|currentcolor)$/i;
+    let canvas = null;
+    function parseColor(value) {
+      const text = String(value).trim();
+      const hex = parseHex(text);
+      if (hex) return { hex, alpha: 1 };
+      const withAlpha = /^#?([0-9a-f]{4}|[0-9a-f]{8})$/i.exec(text);
+      if (withAlpha) {
+        const h = withAlpha[1].length === 4 ? [...withAlpha[1]].map((c) => c + c).join('') : withAlpha[1];
+        return { hex: `#${h.slice(0, 6).toLowerCase()}`, alpha: parseInt(h.slice(6), 16) / 255 };
+      }
+      if (!text || KEYWORDS.test(text) || typeof CSS === 'undefined' || !CSS.supports('color', text)) return null;
+      canvas = canvas || document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      canvas.fillStyle = '#000000';
+      canvas.fillStyle = text;
+      const style = canvas.fillStyle;
+      if (/^#[0-9a-f]{6}$/i.test(style)) return { hex: style.toLowerCase(), alpha: 1 };
+      const rgba = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.e-]+)\)$/.exec(style);
+      if (rgba) return { hex: rgbToHex(rgba.slice(1, 4).map(Number)), alpha: Math.round(Number(rgba[4]) * 255) / 255 };
+      // Wider color spaces such as oklch(): let the browser draw it and read the pixel back
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data;
+      return { hex: rgbToHex([r, g, b]), alpha: a / 255 };
+    }
+    // See-through text shows as a blend with the background, and that blend is what WCAG measures
+    const blend = (hex, alpha, under) => (alpha >= 1 ? hex : rgbToHex(hexToRgb(hex).map((v, i) => v * alpha + hexToRgb(under)[i] * (1 - alpha))));
+    const alphaHex = (alpha) => Math.round(alpha * 255).toString(16).padStart(2, '0');
 
     function luminance(hex) {
       const [r, g, b] = hexToRgb(hex).map((v) => {
@@ -326,28 +362,57 @@
     const bgPicker = $('bg-picker');
     const bgHex = $('bg-hex');
     let fg = '#8a94a6';
+    let fgAlpha = 1;
     let bg = '#ffffff';
+    const fgText = () => (fgAlpha < 1 ? fg + alphaHex(fgAlpha) : fg).toUpperCase();
+    const shownFg = () => blend(fg, fgAlpha, bg);
 
+    // The address holds both colors as hex codes; the text color can carry an opacity
     function readHash() {
-      const parts = location.hash.slice(1).split('-').map((v) => parseHex(v));
-      return parts.length === 2 && parts[0] && parts[1] ? parts : null;
+      const parts = location.hash.slice(1).split('-');
+      if (parts.length !== 2 || !parts.every((v) => /^[0-9a-f]{3,8}$/i.test(v))) return null;
+      const [text, back] = parts.map(parseColor);
+      return text && back && back.alpha === 1 ? { fg: text.hex, alpha: text.alpha, bg: back.hex } : null;
     }
     const fromHash = readHash();
-    if (fromHash) [fg, bg] = fromHash;
+    if (fromHash) ({ fg, alpha: fgAlpha, bg } = fromHash);
 
-    function setColors(nextFg, nextBg, { syncText = true } = {}) {
+    let ready = false;
+    function setColors(nextFg, nextBg, { syncText = true, alpha = fgAlpha } = {}) {
       fg = nextFg;
       bg = nextBg;
+      fgAlpha = alpha;
       fgPicker.value = fg;
       bgPicker.value = bg;
       if (syncText) {
-        fgHex.value = fg.toUpperCase();
+        fgHex.value = fgText();
         bgHex.value = bg.toUpperCase();
       }
       fgHex.removeAttribute('aria-invalid');
       bgHex.removeAttribute('aria-invalid');
-      history.replaceState(null, '', `#${fg.slice(1)}-${bg.slice(1)}`);
+      history.replaceState(null, '', `#${fgText().slice(1).toLowerCase()}-${bg.slice(1)}`);
       render();
+    }
+
+    function noteFor() {
+      if (fgAlpha === 0) return 'The text color is fully transparent, so it can’t be seen at all.';
+      if (fgAlpha < 1) return `The text color is ${Math.round(fgAlpha * 100)}% opaque, so it’s measured as ${shownFg().toUpperCase()}, the color it makes on this background.`;
+      return '';
+    }
+    function setNote(message, error = false) {
+      const note = $('color-note');
+      note.textContent = message;
+      if (error) note.dataset.state = 'error'; else delete note.dataset.state;
+    }
+
+    // One short announcement once the colors stop changing, instead of reading out every check on every change
+    let announceTimer = 0;
+    function announce(ratio, suggestion) {
+      if (!ready) return;
+      clearTimeout(announceTimer);
+      announceTimer = setTimeout(() => {
+        $('announce').textContent = `Contrast ${(Math.floor(ratio * 100) / 100).toFixed(2)} to 1. ${verdictFor(ratio)}.${suggestion ? ` Suggested text color ${suggestion.toUpperCase()}.` : ''}`;
+      }, 700);
     }
 
     function verdictFor(ratio) {
@@ -358,7 +423,8 @@
     }
 
     function render() {
-      const ratio = contrast(fg, bg);
+      const ratio = contrast(shownFg(), bg);
+      setNote(noteFor());
       // WCAG compares the unrounded ratio, so floor for display to avoid showing 4.50 for 4.497
       $('ratio').textContent = `${(Math.floor(ratio * 100) / 100).toFixed(2)}:1`;
       $('verdict').textContent = verdictFor(ratio);
@@ -376,22 +442,24 @@
       });
 
       const preview = $('preview');
-      preview.style.color = fg;
+      preview.style.color = fgAlpha < 1 ? `rgb(${hexToRgb(fg).join(' ')} / ${fgAlpha})` : fg;
       preview.style.backgroundColor = bg;
 
       const fix = $('fix');
+      let suggestion = null;
       if (ratio < 4.5) {
-        const suggestion = suggestFix(fg, bg, 4.5);
+        suggestion = suggestFix(fg, bg, 4.5);
         fix.hidden = !suggestion;
         if (suggestion) {
           $('fix-swatch').style.background = suggestion;
           $('fix-hex').textContent = suggestion.toUpperCase();
-          $('fix-detail').textContent = `The closest shade of your color that reaches 4.5:1 (AA) on this background: ${contrast(suggestion, bg).toFixed(2)}:1.`;
-          $('fix-apply').onclick = () => setColors(suggestion, bg);
+          $('fix-detail').textContent = `The closest ${fgAlpha < 1 ? 'solid ' : ''}shade of your color that reaches 4.5:1 (AA) on this background: ${contrast(suggestion, bg).toFixed(2)}:1.`;
+          $('fix-apply').onclick = () => setColors(suggestion, bg, { alpha: 1 });
         }
       } else {
         fix.hidden = true;
       }
+      announce(ratio, suggestion);
 
       renderScale();
     }
@@ -401,7 +469,8 @@
       const list = $('scale');
       list.innerHTML = '';
       SHADES.forEach(([name, lightness]) => {
-        const hex = rgbToHex(hslToRgb([h, Math.max(s, 8), lightness]));
+        // A gray has no real hue, so its shades stay gray instead of taking on hue 0, which is red
+        const hex = rgbToHex(hslToRgb([h, s, lightness]));
         const onWhite = contrast(hex, '#ffffff');
         const onBlack = contrast(hex, '#000000');
         const li = document.createElement('li');
@@ -433,17 +502,22 @@
     bgPicker.addEventListener('input', () => setColors(fg, bgPicker.value));
     [[fgHex, 'fg'], [bgHex, 'bg']].forEach(([input, which]) => {
       input.addEventListener('input', () => {
-        const parsed = parseHex(input.value);
+        const parsed = parseColor(input.value);
         if (!parsed) {
           input.setAttribute('aria-invalid', 'true');
           return;
         }
-        if (which === 'fg') setColors(parsed, bg, { syncText: false });
-        else setColors(fg, parsed, { syncText: false });
+        if (which === 'fg') setColors(parsed.hex, bg, { syncText: false, alpha: parsed.alpha });
+        else if (parsed.alpha < 1) {
+          // What shows through a see-through background depends on the page behind it
+          input.setAttribute('aria-invalid', 'true');
+          setNote('The background has to be solid. A see-through background looks different depending on what’s behind it.', true);
+        } else setColors(fg, parsed.hex, { syncText: false });
       });
-      input.addEventListener('blur', () => { input.value = (which === 'fg' ? fg : bg).toUpperCase(); input.removeAttribute('aria-invalid'); });
+      input.addEventListener('blur', () => { input.value = which === 'fg' ? fgText() : bg.toUpperCase(); input.removeAttribute('aria-invalid'); setNote(noteFor()); });
     });
-    $('swap').addEventListener('click', () => setColors(bg, fg));
+    // Swapping puts the color the text actually shows behind it, since a background has to be solid
+    $('swap').addEventListener('click', () => setColors(bg, shownFg(), { alpha: 1 }));
     // Chrome and Edge on computers can pick a color from anywhere on screen
     if ('EyeDropper' in window) {
       $('dropper-hint').hidden = false;
@@ -458,7 +532,7 @@
             const hex = parseHex(sRGBHex || '') || (rgb ? rgbToHex(rgb.slice(1, 4).map(Number)) : null);
             if (!hex) return;
             const isText = button.dataset.pick === 'fg';
-            if (isText) setColors(hex, bg); else setColors(fg, hex);
+            if (isText) setColors(hex, bg, { alpha: 1 }); else setColors(fg, hex);
             status.textContent = `Picked ${hex.toUpperCase()} for the ${isText ? 'text' : 'background'}.`;
           } catch (error) {
             // Pressing Esc closes the dropper without picking anything
@@ -481,10 +555,11 @@
 
     window.addEventListener('hashchange', () => {
       const next = readHash();
-      if (next) setColors(next[0], next[1]);
+      if (next) setColors(next.fg, next.bg, { alpha: next.alpha });
     });
 
     setColors(fg, bg);
+    ready = true;
   })();
   </script>
 </body>
