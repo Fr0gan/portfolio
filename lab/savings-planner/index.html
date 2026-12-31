@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Use the light/dark choice saved on the homepage -->
+  <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+  <title>Savings Planner | Logan Loftus</title>
+  <meta name="description" content="See how savings grow with monthly deposits and interest, when you'll reach a goal, and how much to put away each month to get there by a date you choose." />
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../projects/projects.css" />
+  <style>
+    /* Chart colors, checked for color blindness and contrast on this site's surfaces */
+    .viz { --series-deposits: #257de0; --series-interest: #f47230; }
+    @media (prefers-color-scheme: dark) {
+      :root:where(:not([data-theme="light"])) .viz { --series-deposits: #338ced; --series-interest: #e76624; }
+    }
+    :root[data-theme="dark"] .viz { --series-deposits: #338ced; --series-interest: #e76624; }
+
+    .layout { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: start; }
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .panel__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+    .panel__title { font-family: var(--font-head); font-size: 1.1rem; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+    .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; }
+    .fields .wide { grid-column: 1 / -1; }
+    .f { display: grid; gap: 6px; align-content: start; }
+    .f label, .f .f__label { color: var(--muted); font-size: 0.88rem; font-weight: 500; }
+    .f input, .f select {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+      font-variant-numeric: tabular-nums;
+    }
+    .f input:focus, .f select:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+    .f input[aria-invalid="true"] { border-color: var(--danger); }
+    .f__hint { color: var(--muted); font-size: 0.8rem; }
+    .f__error { color: var(--danger); font-size: 0.82rem; }
+    .f__error:empty { display: none; }
+    .unit { position: relative; }
+    .unit input { padding-right: 2.2rem; }
+    .unit span { position: absolute; top: 50%; right: 11px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+    .f .segmented { justify-self: start; max-width: 100%; }
+    .f .segmented button { white-space: nowrap; }
+    .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+    .note { color: var(--muted); font-size: 0.88rem; }
+    .note:empty { display: none; }
+
+    .tiles { display: flex; flex-wrap: wrap; gap: 10px; }
+    .tile { display: grid; flex: 1 1 140px; gap: 4px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+    .tile[hidden] { display: none; }
+    .tile__label { color: var(--muted); font-size: 0.84rem; }
+    .tile__value { font-family: var(--font-head); font-size: 1.35rem; font-weight: 700; overflow-wrap: anywhere; }
+    .tile--hero { flex-basis: 100%; }
+    .tile--hero .tile__value { font-size: clamp(2rem, 6vw, 2.75rem); line-height: 1.1; }
+    .tile__key { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: 0; }
+    .deposits-key { background: var(--series-deposits); }
+    .interest-key { background: var(--series-interest); }
+    .goal { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px; background: var(--surface); }
+    .goal p { overflow-wrap: anywhere; }
+    .goal strong { font-weight: 600; }
+    .is-stale { opacity: 0.45; }
+
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 0.86rem; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+    .legend .line-key { width: 16px; height: 0; border-top: 2px dashed var(--muted); border-radius: 0; }
+    .chart { position: relative; }
+    .chart svg { display: block; width: 100%; overflow: visible; border-radius: 6px; }
+    .chart svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    .chart .grid line { stroke: var(--border); stroke-width: 1; }
+    .chart .axis text { fill: var(--muted); font-family: var(--font-body); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .chart .deposits { fill: var(--series-deposits); }
+    .chart .interest { fill: var(--series-interest); }
+    .chart .bar.is-active { filter: brightness(1.12); }
+    .chart .goal-line { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .chart .goal-label { fill: var(--muted); font-family: var(--font-body); font-size: 12px; font-weight: 500; }
+    .chart .goal-halo { fill: var(--surface); }
+    .chart .hit { fill: transparent; }
+    .tip {
+      position: absolute;
+      z-index: 2;
+      display: grid;
+      gap: 3px;
+      min-width: 170px;
+      padding: 9px 11px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: var(--surface);
+      box-shadow: 0 6px 20px rgb(0 0 0 / 0.14);
+      font-size: 0.84rem;
+      pointer-events: none;
+    }
+    .tip__title { color: var(--muted); font-size: 0.8rem; }
+    .tip__row { display: flex; align-items: center; gap: 8px; }
+    .tip__row b { font-variant-numeric: tabular-nums; }
+    .tip__row span { color: var(--muted); }
+    .tip__key { width: 12px; height: 0; border-top: 3px solid; border-radius: 2px; }
+    .chart-hint { color: var(--muted); font-size: 0.82rem; }
+
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+    .years { width: 100%; border-collapse: collapse; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+    .years th, .years td { padding: 8px 12px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+    .years th:first-child, .years td:first-child { text-align: left; }
+    .years thead th { color: var(--muted); font-family: var(--font-mono); font-size: 0.72rem; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; background: var(--surface-2); }
+    .years tbody tr:last-child > * { border-bottom: 0; }
+    .years tr.is-goal > * { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+    .years .goal-mark { margin-left: 6px; color: var(--accent); font-size: 0.78rem; font-weight: 600; }
+
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 420px) {
+      .fields { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="../../index.html">← Back to portfolio</a>
+    <span class="topbar__title">Lab · Savings Planner</span>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>Savings Planner</h1>
+      <p>See how your savings grow with a monthly deposit and interest, when you’ll reach a goal, and how much to put away each month to get there in the time you have.</p>
+    </div>
+
+    <div class="layout">
+      <section class="panel" aria-labelledby="plan-title">
+        <div class="panel__head">
+          <h2 class="panel__title" id="plan-title">Your plan</h2>
+          <button class="btn" id="reset" type="button">Reset</button>
+        </div>
+        <form class="fields" id="form" novalidate>
+          <div class="f">
+            <label for="start">Starting balance</label>
+            <input id="start" inputmode="decimal" autocomplete="off" aria-describedby="start-error" />
+            <span class="f__error" id="start-error"></span>
+          </div>
+          <div class="f">
+            <label for="monthly">Monthly deposit</label>
+            <input id="monthly" inputmode="decimal" autocomplete="off" aria-describedby="monthly-error" />
+            <span class="f__error" id="monthly-error"></span>
+          </div>
+          <div class="f wide">
+            <span class="f__label" id="timing-label">Each deposit goes in at the</span>
+            <div class="segmented" role="group" aria-labelledby="timing-label">
+              <button type="button" data-timing="end" aria-pressed="true">End of the month</button>
+              <button type="button" data-timing="start" aria-pressed="false">Start of the month</button>
+            </div>
+          </div>
+          <div class="f">
+            <label for="rate">Yearly interest or return</label>
+            <span class="unit"><input id="rate" inputmode="decimal" autocomplete="off" aria-describedby="rate-hint rate-error" /><span aria-hidden="true">%</span></span>
+            <span class="f__hint" id="rate-hint">A savings account’s APY, or an average yearly return</span>
+            <span class="f__error" id="rate-error"></span>
+          </div>
+          <div class="f">
+            <label for="years">Years</label>
+            <input id="years" inputmode="numeric" autocomplete="off" aria-describedby="years-error" />
+            <span class="f__error" id="years-error"></span>
+          </div>
+          <div class="f">
+            <label for="raise">Yearly deposit raise</label>
+            <span class="unit"><input id="raise" inputmode="decimal" autocomplete="off" aria-describedby="raise-error" /><span aria-hidden="true">%</span></span>
+            <span class="f__error" id="raise-error"></span>
+          </div>
+          <div class="f">
+            <label for="goal">Goal <span class="f__hint">(optional)</span></label>
+            <input id="goal" inputmode="decimal" autocomplete="off" placeholder="e.g. 25,000" aria-describedby="goal-error" />
+            <span class="f__error" id="goal-error"></span>
+          </div>
+          <div class="f">
+            <label for="inflation">Inflation <span class="f__hint">(optional)</span></label>
+            <span class="unit"><input id="inflation" inputmode="decimal" autocomplete="off" aria-describedby="inflation-hint inflation-error" /><span aria-hidden="true">%</span></span>
+            <span class="f__hint" id="inflation-hint">Above 0, amounts are also shown in today’s money</span>
+            <span class="f__error" id="inflation-error"></span>
+          </div>
+          <div class="f">
+            <label for="currency">Currency</label>
+            <select id="currency">
+              <option value="USD">US dollar ($)</option>
+              <option value="EUR">Euro (€)</option>
+              <option value="GBP">British pound (£)</option>
+              <option value="CAD">Canadian dollar (CA$)</option>
+              <option value="AUD">Australian dollar (A$)</option>
+              <option value="JPY">Japanese yen (¥)</option>
+              <option value="INR">Indian rupee (₹)</option>
+              <option value="CHF">Swiss franc (CHF)</option>
+              <option value="MXN">Mexican peso (MX$)</option>
+            </select>
+          </div>
+        </form>
+        <p class="note" id="form-note" role="status"></p>
+      </section>
+
+      <div class="stack" id="results">
+        <section class="panel" aria-labelledby="result-title">
+          <h2 class="panel__title" id="result-title">Where it gets you</h2>
+          <div class="tiles viz">
+            <div class="tile tile--hero"><span class="tile__label" id="balance-label">Balance after 10 years</span><span class="tile__value" id="balance"></span></div>
+            <div class="tile"><span class="tile__label"><span class="tile__key deposits-key" aria-hidden="true"></span>You put in</span><span class="tile__value" id="deposited"></span></div>
+            <div class="tile"><span class="tile__label"><span class="tile__key interest-key" aria-hidden="true"></span>Interest earned</span><span class="tile__value" id="interest"></span></div>
+            <div class="tile" id="real-tile" hidden><span class="tile__label">In today’s money</span><span class="tile__value" id="real"></span></div>
+          </div>
+          <div class="goal" id="goal-box" hidden>
+            <p id="goal-when"></p>
+            <p id="goal-need"></p>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <section class="panel viz" aria-labelledby="chart-title" style="margin-top:16px">
+      <div class="panel__head">
+        <h2 class="panel__title" id="chart-title">Balance by year</h2>
+        <div class="legend" id="legend">
+          <span><i style="background:var(--series-deposits)"></i>What you put in</span>
+          <span><i style="background:var(--series-interest)"></i>Interest</span>
+          <span id="legend-goal" hidden><i class="line-key"></i>Goal</span>
+        </div>
+      </div>
+      <div class="chart" id="chart"></div>
+      <p class="chart-hint">Hover over a year, or select the chart and use the arrow keys, to see its numbers. Every number is also in the table below.</p>
+      <p class="sr-only" id="chart-status" role="status"></p>
+    </section>
+
+    <section class="panel" aria-labelledby="table-title" style="margin-top:16px">
+      <h2 class="panel__title" id="table-title">Year by year</h2>
+      <div class="table-wrap" id="table-wrap"><table class="years" id="table"></table></div>
+    </section>
+
+    <p class="footnote">A Lab experiment, written in plain JavaScript. The rate is treated as a yearly yield (APY) and spread evenly over the months, so 4.5% a year is about 0.367% a month, compounding monthly. A yearly raise starts in the second year. Inflation, if you give it, turns each year’s balance into today’s money. These are projections at a steady rate; real interest rates and returns go up and down. Nothing you type leaves your browser, and your last plan is saved in this browser only. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/savings-planner" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+  </main>
+
+  <script>
+  (() => {
+    // ---------- Math ----------
+    const MAX_YEARS = 60;
+    const GOAL_LIMIT_MONTHS = 1200;
+
+    // A yearly yield spread evenly over twelve months
+    const monthlyRate = (apy) => (1 + apy / 100) ** (1 / 12) - 1;
+    const depositFor = (plan, yearIndex) => plan.monthly * (1 + (plan.raise || 0) / 100) ** yearIndex;
+    const step = (balance, deposit, r, timing) => (timing === 'start' ? (balance + deposit) * (1 + r) : balance * (1 + r) + deposit);
+
+    function simulate(plan) {
+      const r = monthlyRate(plan.rate);
+      let balance = plan.start;
+      let deposited = plan.start;
+      const rows = [];
+      for (let y = 0; y < plan.years; y += 1) {
+        const deposit = depositFor(plan, y);
+        const opening = balance;
+        for (let m = 0; m < 12; m += 1) balance = step(balance, deposit, r, plan.timing);
+        deposited += deposit * 12;
+        rows.push({ year: y + 1, deposits: deposit * 12, interest: balance - opening - deposit * 12, balance, deposited });
+      }
+      return { rows, balance, deposited, interest: balance - deposited };
+    }
+
+    // Months until the balance first reaches the goal, or null if not within a hundred years
+    function monthsToGoal(plan, goal, limit = GOAL_LIMIT_MONTHS) {
+      if (plan.start >= goal) return 0;
+      const r = monthlyRate(plan.rate);
+      let balance = plan.start;
+      for (let m = 0; m < limit; m += 1) {
+        balance = step(balance, depositFor(plan, Math.floor(m / 12)), r, plan.timing);
+        if (balance >= goal) return m + 1;
+      }
+      return null;
+    }
+
+    // The balance grows in step with the deposit, so one run with no deposit and one with a deposit of 1 give the answer
+    function depositForGoal(plan, goal) {
+      const base = simulate({ ...plan, monthly: 0 }).balance;
+      if (base >= goal) return 0;
+      const unit = simulate({ ...plan, start: 0, monthly: 1 }).balance;
+      return (goal - base) / unit;
+    }
+    // Rounded up, so the deposit shown really does reach the goal
+    const roundUp = (value, digits) => Math.ceil(value * 10 ** digits - 1e-6) / 10 ** digits;
+    const inTodaysMoney = (amount, inflation, years) => amount / (1 + inflation / 100) ** years;
+
+    // Amounts as people type them: 1000, 1,000, $1,000.50
+    function parseAmount(text) {
+      const s = String(text).trim().replace(/^[$€£¥₹]\s*/, '').replace(/,(?=\d{3}(?:\D|$))/g, '');
+      if (!s) return { empty: true };
+      return /^(\d+\.?\d*|\.\d+)$/.test(s) ? { value: Number(s) } : { bad: true };
+    }
+    function parsePercent(text) {
+      const s = String(text).trim().replace(/\s*%$/, '');
+      if (!s) return { empty: true };
+      return /^(\d+\.?\d*|\.\d+)$/.test(s) ? { value: Number(s) } : { bad: true };
+    }
+
+    // Round numbers for the axis: steps of 1, 2, 2.5 or 5 times a power of ten
+    function niceStep(max, count = 4) {
+      if (!(max > 0)) return 1;
+      const raw = max / count;
+      const mag = 10 ** Math.floor(Math.log10(raw));
+      return [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw - 1e-9 * raw);
+    }
+
+    function describeMonths(months) {
+      const y = Math.floor(months / 12);
+      const m = months % 12;
+      const part = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+      if (!y) return part(m, 'month');
+      if (!m) return part(y, 'year');
+      return `${part(y, 'year')} and ${part(m, 'month')}`;
+    }
+
+    // ---------- Page ----------
+    const $ = (id) => document.getElementById(id);
+    const STORE_KEY = 'savings-planner';
+    const EXAMPLE = { start: '1,000', monthly: '200', rate: '4.5', years: '10', raise: '0', goal: '25,000', inflation: '0', timing: 'end', currency: 'USD' };
+    const FIELDS = ['start', 'monthly', 'rate', 'years', 'raise', 'goal', 'inflation'];
+    let timing = 'end';
+    let current = null;
+    let active = -1;
+
+    let money = null;
+    let compact = null;
+    let digits = 2;
+    function setCurrency(code) {
+      money = new Intl.NumberFormat('en-US', { style: 'currency', currency: code });
+      compact = new Intl.NumberFormat('en-US', { style: 'currency', currency: code, notation: 'compact', maximumFractionDigits: 1 });
+      digits = money.resolvedOptions().maximumFractionDigits;
+    }
+    const fmt = (n) => money.format(Math.abs(n) < 0.5 / 10 ** digits ? 0 : n);
+
+    function load() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORE_KEY));
+        return saved && typeof saved === 'object' ? { ...EXAMPLE, ...saved } : { ...EXAMPLE };
+      } catch { return { ...EXAMPLE }; }
+    }
+    function fill(values) {
+      FIELDS.forEach((f) => { $(f).value = typeof values[f] === 'string' ? values[f].slice(0, 30) : EXAMPLE[f]; });
+      timing = values.timing === 'start' ? 'start' : 'end';
+      document.querySelectorAll('[data-timing]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.timing === timing)));
+      $('currency').value = [...$('currency').options].some((o) => o.value === values.currency) ? values.currency : 'USD';
+    }
+    function save() {
+      const values = { timing, currency: $('currency').value };
+      FIELDS.forEach((f) => { values[f] = $(f).value; });
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(values)); } catch { /* storage unavailable */ }
+    }
+
+    // Reads every field; each one says what's wrong with it, if anything
+    function readForm() {
+      const errors = {};
+      const amount = (id, { max, optional = false, positive = false } = {}) => {
+        const r = parseAmount($(id).value);
+        if (r.empty) { if (!optional) errors[id] = 'Enter an amount, or 0.'; return null; }
+        if (r.bad) { errors[id] = 'Enter a number, like 1,500 or 1500.50.'; return null; }
+        if (positive && r.value <= 0) { errors[id] = 'Enter an amount above 0, or leave it empty.'; return null; }
+        if (r.value > max) { errors[id] = `Enter an amount up to ${max.toLocaleString('en-US')}.`; return null; }
+        return r.value;
+      };
+      const percent = (id, max) => {
+        const r = parsePercent($(id).value);
+        if (r.empty) return 0;
+        if (r.bad || r.value > max) { errors[id] = `Enter a percentage from 0 to ${max}.`; return null; }
+        return r.value;
+      };
+      const yearsText = $('years').value.trim();
+      const years = Number(yearsText);
+      if (!/^\d+$/.test(yearsText) || years < 1 || years > MAX_YEARS) errors.years = `Enter a whole number of years from 1 to ${MAX_YEARS}.`;
+      const plan = {
+        start: amount('start', { max: 1e12 }),
+        monthly: amount('monthly', { max: 1e10 }),
+        rate: percent('rate', 50),
+        years,
+        raise: percent('raise', 50),
+        timing,
+      };
+      const goal = amount('goal', { max: 1e13, optional: true, positive: true });
+      const inflation = percent('inflation', 20);
+      FIELDS.forEach((f) => {
+        $(f).setAttribute('aria-invalid', String(!!errors[f]));
+        $(`${f}-error`).textContent = errors[f] || '';
+      });
+      return Object.keys(errors).length ? null : { plan, goal, inflation };
+    }
+
+    function run() {
+      setCurrency($('currency').value);
+      const read = readForm();
+      save();
+      if (!read) {
+        $('results').classList.add('is-stale');
+        $('form-note').textContent = 'Fix the highlighted fields to update your plan.';
+        return;
+      }
+      $('results').classList.remove('is-stale');
+      $('form-note').textContent = '';
+      const { plan, goal, inflation } = read;
+      const result = simulate(plan);
+      current = { plan, goal, inflation, result };
+      active = Math.min(active, plan.years - 1);
+
+      $('balance-label').textContent = `Balance after ${plan.years} ${plan.years === 1 ? 'year' : 'years'}`;
+      $('balance').textContent = fmt(result.balance);
+      $('deposited').textContent = fmt(result.deposited);
+      $('interest').textContent = fmt(result.interest);
+      $('real-tile').hidden = !(inflation > 0);
+      $('real').textContent = fmt(inTodaysMoney(result.balance, inflation, plan.years));
+
+      renderGoal();
+      renderChart();
+      renderTable();
+    }
+
+    function renderGoal() {
+      const { plan, goal } = current;
+      const box = $('goal-box');
+      box.hidden = goal === null;
+      if (goal === null) return;
+      const months = monthsToGoal(plan, goal);
+      const when = $('goal-when');
+      when.textContent = '';
+      const strong = (text) => Object.assign(document.createElement('strong'), { textContent: text });
+      if (months === 0) {
+        when.append('You already have ', strong(fmt(goal)), '.');
+      } else if (months === null) {
+        when.append('At this pace you wouldn’t reach ', strong(fmt(goal)), ' within 100 years.');
+      } else {
+        const date = new Date();
+        date.setDate(1);
+        date.setMonth(date.getMonth() + months);
+        const month = date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+        when.append(months <= plan.years * 12 ? 'You’d reach ' : 'At this pace you’d reach ', strong(fmt(goal)), ` after ${describeMonths(months)}, around ${month}.`);
+      }
+      const need = $('goal-need');
+      need.textContent = '';
+      if (months === 0) return;
+      const deposit = depositForGoal(plan, goal);
+      const span = `${plan.years} ${plan.years === 1 ? 'year' : 'years'}`;
+      if (deposit === 0) {
+        need.append(`Your starting balance gets there in ${span} without another deposit.`);
+      } else {
+        const shown = roundUp(deposit, digits);
+        need.append(`To reach it in ${span}, deposit `, strong(`${fmt(shown)} a month`), plan.raise > 0 ? ` to begin with, raising it ${plan.raise}% each year.` : '.');
+      }
+    }
+
+    // ---------- Chart ----------
+    const SVG = 'http://www.w3.org/2000/svg';
+    const svgEl = (tag, attrs = {}) => {
+      const node = document.createElementNS(SVG, tag);
+      Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, String(v)));
+      return node;
+    };
+    // A column with a rounded top and a square foot on the baseline
+    function columnPath(x, y, w, h, r) {
+      if (h <= 0 || w <= 0) return '';
+      const rr = Math.min(r, w / 2, h);
+      return `M${x},${y + h}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${y + h}Z`;
+    }
+
+    function renderChart() {
+      const { plan, goal, result } = current;
+      const box = $('chart');
+      box.textContent = '';
+      const width = Math.max(280, box.clientWidth);
+      const height = width < 560 ? 230 : 280;
+      const pad = { top: 18, right: 12, bottom: 28, left: 0 };
+      const max = Math.max(...result.rows.map((r) => r.balance), 1);
+      const showGoal = goal !== null && goal <= max * 1.6;
+      const top = Math.max(max, showGoal ? goal : 0);
+      const stepValue = niceStep(top);
+      const axisTop = Math.ceil(top / stepValue - 1e-9) * stepValue;
+      const ticks = [];
+      for (let v = 0; v <= axisTop + stepValue / 2; v += stepValue) ticks.push(v);
+      const labelWidth = Math.max(...ticks.map((t) => compact.format(t).length)) * 7.2 + 10;
+      pad.left = labelWidth;
+      const plotW = width - pad.left - pad.right;
+      const plotH = height - pad.top - pad.bottom;
+      const y = (v) => pad.top + plotH - (v / axisTop) * plotH;
+      const band = plotW / result.rows.length;
+      const barW = Math.max(2, Math.min(24, band * 0.62));
+
+      const svg = svgEl('svg', { width, height, viewBox: `0 0 ${width} ${height}`, role: 'img', tabindex: 0 });
+      const last = result.rows[result.rows.length - 1];
+      svg.setAttribute('aria-label', `Balance by year, growing to ${fmt(last.balance)} after ${plan.years} ${plan.years === 1 ? 'year' : 'years'}: ${fmt(last.deposited)} put in and ${fmt(last.balance - last.deposited)} interest.${showGoal ? ` The goal of ${fmt(goal)} is marked.` : ''}`);
+
+      const grid = svgEl('g', { class: 'grid' });
+      const axis = svgEl('g', { class: 'axis' });
+      ticks.forEach((t) => {
+        grid.append(svgEl('line', { x1: pad.left, x2: width - pad.right, y1: y(t), y2: y(t) }));
+        const label = svgEl('text', { x: pad.left - 8, y: y(t) + 4, 'text-anchor': 'end' });
+        label.textContent = compact.format(t);
+        axis.append(label);
+      });
+      // Year labels, thinned to round steps (every 2nd, 5th or 10th year) so they never crowd
+      const fit = Math.max(1, Math.floor(plotW / 44));
+      const every = [1, 2, 5, 10, 20].find((k) => result.rows.length / k <= fit) || 20;
+      result.rows.forEach((row, i) => {
+        if (row.year % every !== 0) return;
+        const label = svgEl('text', { x: pad.left + band * (i + 0.5), y: height - 8, 'text-anchor': 'middle' });
+        label.textContent = String(row.year);
+        axis.append(label);
+      });
+      svg.append(grid, axis);
+
+      const bars = svgEl('g');
+      result.rows.forEach((row, i) => {
+        const x = pad.left + band * (i + 0.5) - barW / 2;
+        const g = svgEl('g', { class: 'bar', 'data-index': i });
+        const depositTop = y(Math.min(row.deposited, row.balance));
+        const interestH = y(row.deposited) - y(row.balance) - 2;
+        const base = y(0);
+        if (interestH >= 1) {
+          g.append(svgEl('rect', { class: 'deposits', x, y: depositTop, width: barW, height: Math.max(0, base - depositTop) }));
+          g.append(svgEl('path', { class: 'interest', d: columnPath(x, y(row.balance), barW, interestH, 4) }));
+        } else {
+          g.append(svgEl('path', { class: 'deposits', d: columnPath(x, y(row.balance), barW, base - y(row.balance), 4) }));
+        }
+        bars.append(g);
+      });
+      svg.append(bars);
+
+      if (showGoal) {
+        const gy = y(goal);
+        svg.append(svgEl('line', { class: 'goal-line', x1: pad.left, x2: width - pad.right, y1: gy, y2: gy }));
+        const text = `Goal ${compact.format(goal)}`;
+        const tw = text.length * 6.8 + 8;
+        // Balances never fall, so the left end is usually clear; use the right end if the columns there reach the label
+        const under = Math.min(result.rows.length - 1, Math.floor((tw + barW / 2) / band));
+        const left = y(result.rows[under].balance) >= gy - 1;
+        const lx = left ? pad.left + 4 : width - pad.right - tw;
+        svg.append(svgEl('rect', { class: 'goal-halo', x: lx, y: gy - 17, width: tw, height: 15, rx: 3 }));
+        const label = svgEl('text', { class: 'goal-label', x: left ? lx + 4 : width - pad.right - 4, y: gy - 5, 'text-anchor': left ? 'start' : 'end' });
+        label.textContent = text;
+        svg.append(label);
+      }
+      $('legend-goal').hidden = !showGoal;
+
+      // Each year's whole column is its hover target
+      const hits = svgEl('g');
+      result.rows.forEach((row, i) => {
+        const hit = svgEl('rect', { class: 'hit', x: pad.left + band * i, y: pad.top, width: band, height: plotH, 'data-index': i });
+        hits.append(hit);
+      });
+      svg.append(hits);
+      box.append(svg);
+
+      const tip = document.createElement('div');
+      tip.className = 'tip';
+      tip.hidden = true;
+      box.append(tip);
+
+      const show = (i, announce = false) => {
+        active = i;
+        svg.querySelectorAll('.bar').forEach((b) => b.classList.toggle('is-active', Number(b.dataset.index) === i));
+        if (i < 0) { tip.hidden = true; return; }
+        const row = result.rows[i];
+        tip.textContent = '';
+        const title = Object.assign(document.createElement('span'), { className: 'tip__title', textContent: `Year ${row.year}` });
+        const line = (value, label, color) => {
+          const div = Object.assign(document.createElement('div'), { className: 'tip__row' });
+          if (color) {
+            const key = Object.assign(document.createElement('i'), { className: 'tip__key' });
+            key.style.borderColor = color;
+            div.append(key);
+          }
+          div.append(Object.assign(document.createElement('b'), { textContent: value }), Object.assign(document.createElement('span'), { textContent: label }));
+          return div;
+        };
+        tip.append(title, line(fmt(row.balance), 'balance'), line(fmt(row.deposited), 'put in so far', 'var(--series-deposits)'), line(fmt(row.balance - row.deposited), 'interest so far', 'var(--series-interest)'));
+        if (current.inflation > 0) tip.append(line(fmt(inTodaysMoney(row.balance, current.inflation, row.year)), 'in today’s money'));
+        tip.hidden = false;
+        const cx = pad.left + band * (i + 0.5);
+        const tw = tip.offsetWidth;
+        tip.style.left = `${Math.max(0, Math.min(width - tw, cx - tw / 2))}px`;
+        tip.style.top = `${Math.max(0, y(row.balance) - tip.offsetHeight - 10)}px`;
+        if (announce) $('chart-status').textContent = `Year ${row.year}: balance ${fmt(row.balance)}, ${fmt(row.deposited)} put in, ${fmt(row.balance - row.deposited)} interest.`;
+      };
+      hits.addEventListener('pointermove', (e) => { const i = Number(e.target.dataset.index); if (Number.isInteger(i)) show(i); });
+      svg.addEventListener('pointerleave', () => { if (document.activeElement !== svg) show(-1); });
+      svg.addEventListener('focus', () => show(active >= 0 ? active : result.rows.length - 1, true));
+      svg.addEventListener('blur', () => show(-1));
+      svg.addEventListener('keydown', (e) => {
+        const n = result.rows.length;
+        const next = { ArrowRight: active + 1, ArrowLeft: active - 1, Home: 0, End: n - 1 }[e.key];
+        if (next === undefined) return;
+        e.preventDefault();
+        show(Math.max(0, Math.min(n - 1, next)), true);
+      });
+    }
+
+    function renderTable() {
+      const { plan, goal, inflation, result } = current;
+      const table = $('table');
+      table.textContent = '';
+      const head = document.createElement('thead');
+      const hr = document.createElement('tr');
+      const columns = ['Year', 'Put in that year', 'Interest that year', 'Balance', ...(inflation > 0 ? ['In today’s money'] : [])];
+      columns.forEach((c) => hr.append(Object.assign(document.createElement('th'), { scope: 'col', textContent: c })));
+      head.append(hr);
+      const body = document.createElement('tbody');
+      const goalMonths = goal === null ? null : monthsToGoal(plan, goal);
+      const goalYear = goalMonths ? Math.ceil(goalMonths / 12) : null;
+      const startRow = document.createElement('tr');
+      const startTh = Object.assign(document.createElement('th'), { scope: 'row', textContent: 'Start' });
+      startTh.style.fontWeight = '500';
+      startRow.append(startTh, ...[fmt(plan.start), '–', fmt(plan.start), ...(inflation > 0 ? [fmt(plan.start)] : [])].map((v) => Object.assign(document.createElement('td'), { textContent: v })));
+      body.append(startRow);
+      result.rows.forEach((row) => {
+        const tr = document.createElement('tr');
+        const th = Object.assign(document.createElement('th'), { scope: 'row', textContent: String(row.year) });
+        th.style.fontWeight = '500';
+        if (row.year === goalYear) {
+          tr.className = 'is-goal';
+          th.append(Object.assign(document.createElement('span'), { className: 'goal-mark', textContent: 'Goal reached' }));
+        }
+        tr.append(th);
+        const cells = [row.deposits, row.interest, row.balance, ...(inflation > 0 ? [inTodaysMoney(row.balance, inflation, row.year)] : [])];
+        cells.forEach((v) => tr.append(Object.assign(document.createElement('td'), { textContent: fmt(v) })));
+        body.append(tr);
+      });
+      table.append(head, body);
+      const wrap = $('table-wrap');
+      const scrolls = wrap.scrollWidth > wrap.clientWidth;
+      if (scrolls) { wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', 'Year by year table'); } else { wrap.removeAttribute('tabindex'); wrap.removeAttribute('role'); wrap.removeAttribute('aria-label'); }
+    }
+
+    let timer = 0;
+    $('form').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 150); });
+    $('form').addEventListener('submit', (e) => e.preventDefault());
+    $('currency').addEventListener('change', run);
+    document.querySelectorAll('[data-timing]').forEach((b) => b.addEventListener('click', () => {
+      timing = b.dataset.timing;
+      document.querySelectorAll('[data-timing]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      run();
+    }));
+    $('reset').addEventListener('click', () => { fill(EXAMPLE); run(); });
+    let width = 0;
+    new ResizeObserver(() => {
+      const w = $('chart').clientWidth;
+      if (current && Math.abs(w - width) > 1) { width = w; renderChart(); renderTable(); }
+    }).observe($('chart'));
+
+    fill(load());
+    run();
+  })();
+  </script>
+</body>
+</html>
