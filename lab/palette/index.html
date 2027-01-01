@@ -26,7 +26,7 @@
     .color-input input[type="color"] { width: 40px; height: 40px; padding: 0; border: 1px solid var(--border); border-radius: 7px; background: none; cursor: pointer; }
     .color-input input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
     .color-input input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 6px; }
-    .color-input input[type="text"] { width: 7.5rem; border: 0; background: none; color: var(--text); font-family: var(--font-mono); font-size: 1.05rem; text-transform: uppercase; outline: none; }
+    .color-input input[type="text"] { width: min(15rem, 58vw); border: 0; background: none; color: var(--text); font-family: var(--font-mono); font-size: 1.05rem; outline: none; }
     .color-input input[aria-invalid="true"] { color: var(--danger); }
     .name-input {
       width: 10rem;
@@ -41,6 +41,11 @@
     }
     .name-input:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
     .oklch { color: var(--muted); font-family: var(--font-mono); font-size: 0.88rem; }
+    .base-note { color: var(--muted); font-size: 0.88rem; }
+    .base-note:empty { display: none; }
+    .base-note[data-state="error"] { color: var(--danger); }
+    .harmony-note { color: var(--muted); font-size: 0.88rem; }
+    .harmony-note:empty { display: none; }
     .note { min-height: 1.4em; color: var(--muted); font-size: 0.88rem; }
 
     .scale { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 6px; list-style: none; }
@@ -100,7 +105,7 @@
   <main class="page">
     <div class="page-head">
       <h1>Palette Generator</h1>
-      <p>Pick one brand color and get a full scale from 50 to 950 plus colors that go with it. Steps are spaced evenly in OKLCH, so each one looks like an even step to the eye, and every swatch shows which text color is readable on it. Click a swatch to copy it.</p>
+      <p>Pick one brand color, or paste it in any CSS format, and get a full scale from 50 to 950 plus colors that go with it. Steps are spaced evenly in OKLCH, so each one looks like an even step to the eye, and every swatch shows which text color is readable on it. Click a swatch to copy it.</p>
     </div>
 
     <div class="stack">
@@ -110,7 +115,7 @@
             <label for="base-hex">Base color</label>
             <div class="color-input">
               <input type="color" id="base-picker" aria-label="Pick the base color" />
-              <input type="text" id="base-hex" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="base-oklch" />
+              <input type="text" id="base-hex" maxlength="80" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="base-oklch base-note" />
             </div>
           </div>
           <div class="group">
@@ -120,6 +125,7 @@
           <button class="btn" id="random" type="button">Random color</button>
         </div>
         <p class="oklch" id="base-oklch"></p>
+        <p class="base-note" id="base-note"></p>
       </section>
 
       <section class="panel" aria-labelledby="scale-title">
@@ -132,6 +138,7 @@
 
       <section class="panel" aria-labelledby="harmony-title">
         <h2 class="panel__title" id="harmony-title">Colors that go with it</h2>
+        <p class="harmony-note" id="harmony-note"></p>
         <div class="harmonies" id="harmonies"></div>
       </section>
 
@@ -149,7 +156,7 @@
       </section>
     </div>
 
-    <p class="footnote">A Lab experiment, written in plain JavaScript with no color library. Colors are converted from sRGB to OKLab and OKLCH with Björn Ottosson's published matrices. Each step keeps the base hue at a set lightness, and colors that screens can't show are brought back by lowering their chroma until they fit, so the hue doesn't drift. The base color replaces the step closest to it in lightness. Contrast uses the WCAG 2.2 formula. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/palette" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
+    <p class="footnote">A Lab experiment, written in plain JavaScript with no color library. Colors are converted from sRGB to OKLab and OKLCH with Björn Ottosson's published matrices. Each step keeps the base hue at a set lightness, and colors that screens can't show are brought back by lowering their chroma until they fit, so the hue doesn't drift. The base color replaces the step closest to it in lightness. The base can be a hex code or any CSS color, such as <code>rgb()</code>, <code>hsl()</code>, a color name or <code>oklch()</code>; <code>oklch()</code> and <code>oklab()</code> values are converted here with the same chroma fix, and other formats by the browser. Contrast uses the WCAG 2.2 formula. <a href="https://github.com/Fr0gan/portfolio/tree/main/lab/palette" target="_blank" rel="noopener">View source</a> · <a href="../index.html">More Lab experiments</a></p>
   </main>
 
   <script>
@@ -208,6 +215,32 @@
       return rgbToHex(lchToRgb(L, lo, h));
     }
 
+    // oklch() and oklab() as CSS writes them. They're worked out here, not by the browser,
+    // so a color screens can't show gets the same chroma fix as the scale.
+    const NUM = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?`;
+    const PART = String.raw`(?:${NUM}(?:%|deg|grad|rad|turn)?|none)`;
+    const OK_COLOR = new RegExp(String.raw`^(oklch|oklab)\(\s*(${PART})\s+(${PART})\s+(${PART})\s*(?:\/\s*(${PART})\s*)?\)$`, 'i');
+    const PLAIN = new RegExp(String.raw`^(?:${NUM}%?|none)$`, 'i');
+    function parseOk(text) {
+      const m = String(text).trim().match(OK_COLOR);
+      if (!m) return null;
+      const [, fn, p1, p2, p3, p4 = '1'] = m;
+      const lab = fn.toLowerCase() === 'oklab';
+      // Only the hue of oklch() may have an angle unit, and it can't be a percentage
+      if (![p1, p2, p4].every((s) => PLAIN.test(s)) || (lab ? !PLAIN.test(p3) : /%$/.test(p3))) return null;
+      const value = (s, percent) => (/^none$/i.test(s) ? 0 : s.endsWith('%') ? (parseFloat(s) / 100) * percent : parseFloat(s));
+      const L = Math.min(1, Math.max(0, value(p1, 1)));
+      const alpha = Math.min(1, Math.max(0, value(p4, 1)));
+      if (lab) {
+        const a = value(p2, 0.4);
+        const b = value(p3, 0.4);
+        return { L, C: Math.hypot(a, b), h: (((Math.atan2(b, a) * 180) / Math.PI) + 360) % 360, alpha };
+      }
+      const unit = (p3.match(/(deg|grad|rad|turn)$/i) || [, 'deg'])[1].toLowerCase();
+      const h = value(p3, 1) * { deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 }[unit];
+      return { L, C: Math.max(0, value(p2, 0.4)), h: ((h % 360) + 360) % 360, alpha };
+    }
+
     // WCAG 2.2 contrast
     const luminance = (hex) => {
       const [r, g, b] = hexToRgb(hex).map(toLinear);
@@ -254,6 +287,39 @@
     const saved = store.get();
     let base = parseHex(saved.base || '') || '#2742d6';
     let format = saved.format === 'json' ? 'json' : 'css';
+    // Everything else is drawn by the browser on a 1×1 canvas and read back.
+    // Drawing over black and over white shows whether the browser understood it at all.
+    const probe = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+    const UNREADABLE = 'Couldn’t read that as a color. Try a hex code like #2742D6, or rgb(), hsl(), a color name or oklch().';
+    const SEE_THROUGH = 'That color is see-through. Use a solid color, since a see-through one looks different on every background.';
+    function readColor(text) {
+      const value = String(text).trim();
+      if (!value) return { empty: true };
+      const hex = parseHex(value);
+      if (hex) return { hex };
+      const ok = parseOk(value);
+      if (ok) {
+        if (ok.alpha < 1) return { error: SEE_THROUGH };
+        const fits = inGamut(lchToRgb(ok.L, ok.C, ok.h));
+        return { hex: fromOklch(ok.L, ok.C, ok.h), note: fits ? '' : 'That color is brighter than screens can show, so its chroma was lowered until it fit, keeping its lightness and hue.' };
+      }
+      if (/^(?:currentcolor|inherit|initial|unset|revert|revert-layer)$/i.test(value) || /\b(?:var|env|attr)\(/i.test(value) || !(window.CSS && CSS.supports('color', value))) return { error: UNREADABLE };
+      const draw = (under) => {
+        probe.clearRect(0, 0, 1, 1);
+        probe.fillStyle = under;
+        probe.fillStyle = value;
+        probe.fillRect(0, 0, 1, 1);
+        return probe.getImageData(0, 0, 1, 1).data;
+      };
+      const overBlack = draw('#000000');
+      const overWhite = draw('#ffffff');
+      if (overBlack.some((v, i) => v !== overWhite[i])) return { error: UNREADABLE };
+      if (overBlack[3] < 255) return { error: SEE_THROUGH };
+      return { hex: rgbToHex([overBlack[0] / 255, overBlack[1] / 255, overBlack[2] / 255]) };
+    }
+    // A gray has no hue to turn, so its harmonies all come out the same
+    const NEAR_GRAY = 0.025;
+
     const slug = () => ($('name').value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'brand');
 
     // Text that reads best on a swatch, with its contrast and grade
@@ -292,7 +358,9 @@
       $('base-picker').value = base;
       if (document.activeElement !== $('base-hex')) $('base-hex').value = base.toUpperCase();
       const { L, C, h } = toOklch(base);
-      $('base-oklch').textContent = `oklch(${(L * 100).toFixed(1)}% ${C.toFixed(3)} ${h.toFixed(1)})`;
+      // CSS writes the hue of a pure gray as none
+      $('base-oklch').textContent = C < 0.0005 ? `oklch(${(L * 100).toFixed(1)}% 0 none)` : `oklch(${(L * 100).toFixed(1)}% ${C.toFixed(3)} ${h.toFixed(1)})`;
+      $('harmony-note').textContent = C < NEAR_GRAY ? 'Your base color is almost gray, so it has little hue to turn and these colors come out nearly the same. Try a more colorful base to see real harmonies.' : '';
 
       const scale = buildScale(base);
       const list = $('scale');
@@ -334,16 +402,31 @@
     }
 
     // ---------- Events ----------
-    $('base-picker').addEventListener('input', () => { base = $('base-picker').value.toLowerCase(); $('note').textContent = ''; render(); });
+    const baseNote = (text, state = '') => { $('base-note').textContent = text; $('base-note').dataset.state = state; };
+    $('base-picker').addEventListener('input', () => { base = $('base-picker').value.toLowerCase(); $('note').textContent = ''; baseNote(''); render(); });
+    let errorTimer = 0;
     $('base-hex').addEventListener('input', () => {
-      const hex = parseHex($('base-hex').value);
-      $('base-hex').setAttribute('aria-invalid', String(!hex));
-      if (!hex) return;
-      base = hex;
+      clearTimeout(errorTimer);
+      const result = readColor($('base-hex').value);
+      $('base-hex').setAttribute('aria-invalid', String(Boolean(result.error)));
+      if (result.error) {
+        // Wait for a pause in typing before explaining, so half-typed colors don't flash an error
+        errorTimer = setTimeout(() => baseNote(result.error, 'error'), 700);
+        return;
+      }
+      baseNote(result.note || '');
+      if (!result.hex) return;
+      base = result.hex;
       $('note').textContent = '';
       render();
     });
-    $('base-hex').addEventListener('blur', () => { $('base-hex').value = base.toUpperCase(); $('base-hex').removeAttribute('aria-invalid'); });
+    $('base-hex').addEventListener('blur', () => {
+      clearTimeout(errorTimer);
+      const result = readColor($('base-hex').value);
+      if (result.error) baseNote(`${result.error} The last color, ${base.toUpperCase()}, is kept.`, 'error');
+      $('base-hex').value = base.toUpperCase();
+      $('base-hex').removeAttribute('aria-invalid');
+    });
     $('name').addEventListener('input', render);
     $('random').addEventListener('click', () => {
       // A pleasant random base: mid lightness, real color, any hue
@@ -351,6 +434,7 @@
       crypto.getRandomValues(values);
       base = fromOklch(0.5 + (values[0] % 20) / 100, 0.09 + (values[1] % 9) / 100, values[2] % 360);
       $('note').textContent = '';
+      baseNote('');
       render();
     });
     document.querySelectorAll('[data-format]').forEach((b) => b.addEventListener('click', () => { format = b.dataset.format; render(); }));
